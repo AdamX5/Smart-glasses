@@ -484,7 +484,8 @@ $('connect').onclick = async () => {
 };
 $('disconnect').onclick = () => link.stop();
 
-for (const g of ['Tap', 'Double tap', 'Press and hold', 'Swipe forward', 'Swipe back', 'Camera button', 'AI button']) {
+for (const g of ['Tap', 'Double tap', 'Triple tap', 'Press and hold', 'Swipe forward', 'Swipe back',
+  'Left button', 'Right button', 'Bottom switch']) {
   const b = document.createElement('button');
   b.textContent = g;
   b.onclick = () => addLog(`===== NOW: ${g} =====`, 'mark');

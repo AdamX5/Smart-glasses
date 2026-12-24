@@ -3,6 +3,8 @@
 const { _electron } = require('playwright');
 const assert = require('assert'), fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 
+setTimeout(() => { console.log('FAIL timed out'); process.exit(1); }, 90000).unref();
+
 (async () => {
   const page = v => `<!DOCTYPE html><html><body><p id="v">${v}</p></body></html>\n`;
   const gh = { version: 'one', mode: 'ok', needKey: '', seen: [] };
@@ -45,7 +47,7 @@ const assert = require('assert'), fs = require('fs'), http = require('http'), os
     await menu('Refresh and update'); await title(/a GitHub key is needed/);
     const opened = app.waitForEvent('window'); await menu('GitHub access…'); const d = await opened;
     await d.fill('#key', 'nope'); await d.click('#save'); await d.waitForFunction(() => /does not look like/.test(document.getElementById('error').textContent));
-    await d.fill('#key', gh.needKey); await d.click('#save').catch(() => {});
+    await d.fill('#key', gh.needKey); await d.click('#save', { timeout: 1500, noWaitAfter: true }).catch(() => {});
     const refused = await d.textContent('#error', { timeout: 500 }).catch(() => ''); assert.equal(refused, '');
     await shows('private');
     assert.ok(!fs.readFileSync(path.join(data, 'github-key.bin')).includes(gh.needKey));
@@ -64,12 +66,21 @@ const assert = require('assert'), fs = require('fs'), http = require('http'), os
     await more([{ deviceId: 'a', deviceName: '<b>x</b>' }]); await more([{ deviceId: 'a', deviceName: '<b>x</b>' }, { deviceId: 'b', deviceName: 'M99_1A2B' }]);
     await d.waitForSelector('text=M99_1A2B'); assert.equal(await d.locator('#list button').count(), 2);
     if (process.env.SHOT) await d.screenshot({ path: process.env.SHOT + '/picker.png' });
-    await d.click('text=M99_1A2B').catch(() => {}); await until(async () => (await answers()).length);
+    await d.click('text=M99_1A2B', { timeout: 1500, noWaitAfter: true }).catch(() => {}); await until(async () => (await answers()).length);
     assert.deepEqual(await answers(), ['b']);
   });
-  await test('cancelling or refreshing closes the device list with no choice', async () => {
-    let d = await offer([]); await d.waitForLoadState(); await d.click('#cancel').catch(() => {}); await until(async () => (await answers()).length); assert.deepEqual(await answers(), ['']);
-    d = await offer([]); await d.waitForLoadState(); await menu('Refresh and update'); await until(async () => (await answers()).length); assert.deepEqual(await answers(), ['']);
+  await test('cancelling or refreshing closes the device list with no choice, every time', async () => {
+    await app.evaluate(() => { globalThis.errs = []; process.on('uncaughtException', e => globalThis.errs.push(e.stack)); });
+    for (let i = 0; i < 8; i++) {
+      let d = await offer([]);
+      if (i % 2) await d.waitForLoadState();
+      await d.click('#cancel', { timeout: 1500, noWaitAfter: true }).catch(() => {});
+      await until(async () => (await answers()).length); assert.deepEqual(await answers(), ['']);
+      d = await offer([]); if (i % 2) await d.waitForLoadState();
+      await menu('Refresh and update'); await until(async () => (await answers()).length); assert.deepEqual(await answers(), ['']);
+      await until(() => app.windows().length === 1);
+      await win.waitForLoadState(); await new Promise(r => setTimeout(r, 200));   // let the reload settle, as a person would
+    }
   });
   await test('the real page loads and runs in the shell', async () => {
     const errors = []; win.on('pageerror', e => errors.push(e.message)); win.on('console', m => m.type() === 'error' && errors.push(m.text()));
@@ -81,6 +92,37 @@ const assert = require('assert'), fs = require('fs'), http = require('http'), os
     if (process.env.SHOT) await win.screenshot({ path: process.env.SHOT + '/shell.png' });
     assert.deepEqual(errors, []);
   });
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')); const file = path.join(repo, 'app', 'glasses-link.html');
+  const choose = dir => app.evaluate(({ dialog }, d) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] }); dialog.showMessageBox = async () => { globalThis.warned = true; return {}; }; }, dir);
+  const saveAs = html => { fs.writeFileSync(file + '.new', html); fs.renameSync(file + '.new', file); };
+  await test('test folder: rejects a wrong folder, then reloads by itself on every save', async () => {
+    await choose(repo); await menu('Use a test folder…'); await until(() => app.evaluate(() => globalThis.warned));
+    fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, page('local 1'));
+    await menu('Use a test folder…'); await shows('local 1'); await title(/test folder/);
+    fs.writeFileSync(file, page('local 2')); await shows('local 2');
+    saveAs(page('local 3')); await shows('local 3');
+    fs.writeFileSync(file, '<!DOCTYPE html><p id="v">half'); await new Promise(r => setTimeout(r, 600)); await shows('local 3');
+  });
+  await test('test folder: saves the log', async () => {
+    saveAs(fs.readFileSync(path.join(__dirname, '../app/glasses-link.html'), 'utf8')); await win.waitForSelector('#gestures button');
+    await win.click('text="Swipe back"');
+    await until(() => /NOW: Swipe back/.test(fs.readFileSync(path.join(repo, 'logs', 'glasses-link.log'), 'utf8')));
+  });
+  await test('after a reload, goes back to the same glasses only if they were connected', async () => {
+    const d = await offer([{ deviceId: 'g', deviceName: 'Mine' }]); await d.click('text=Mine', { timeout: 1500, noWaitAfter: true }).catch(() => {}); await until(async () => (await answers()).length);
+    const stub = was => `<!DOCTYPE html><html><body><p id="v">${was}</p><script>window.resumeGlasses = () => { document.body.dataset.asked = navigator.userActivation.isActive; return ${was}; }</script></body></html>`;
+    for (const was of [true, false]) {
+      saveAs(stub(was)); await shows(String(was)); await win.waitForFunction(() => document.body.dataset.asked === 'true');
+      await new Promise(r => setTimeout(r, 100));
+      await app.evaluate(() => { globalThis.answers = []; });
+      await more([{ deviceId: 'other', deviceName: 'Other' }]);
+      if (was) { assert.deepEqual(await answers(), []); await more([{ deviceId: 'other', deviceName: 'Other' }, { deviceId: 'g', deviceName: 'Mine' }]); assert.deepEqual(await answers(), ['g']); }
+      else { await until(() => app.windows().length === 2); await app.windows().find(w => w !== win).click('#cancel', { timeout: 1500, noWaitAfter: true }).catch(() => {}); await until(async () => (await answers()).length); }
+    }
+  });
+  await test('leaving the test folder returns to GitHub', async () => { gh.version = 'back'; await menu('Stop using the test folder'); await shows('back'); saveAs(page('ignored')); await new Promise(r => setTimeout(r, 500)); await shows('back'); });
+  fs.rmSync(repo, { recursive: true, force: true });
+  await test('no hidden errors in the main process', async () => assert.deepEqual(await app.evaluate(() => globalThis.errs), []));
   await app.close(); server.close(); fs.rmSync(data, { recursive: true, force: true });
   console.log(failed ? `${failed} FAILED` : 'all passed'); process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

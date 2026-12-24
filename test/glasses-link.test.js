@@ -139,6 +139,13 @@ function simulate(opts) {
     await page.click('#disconnect'); await page.click('#connect');
     await until('state', /^Connected$/);
   });
+  await test('resumes after a reload only if it was connected', {}, async ({ page, until, sim }) => {
+    assert.equal(await sim(() => window.resumeGlasses()), false);
+    await page.click('#connect'); await until('media', /photos/); await page.reload();
+    assert.equal(await sim(() => window.resumeGlasses()), true); await until('state', /^Connected$/);
+    await page.click('#disconnect'); await page.reload();
+    assert.equal(await sim(() => window.resumeGlasses()), false);
+  });
   await test('locked firmware is explained', { locked: true }, async ({ page, text, until }) => {
     await page.click('#connect'); await until('lock', /locked/);
     assert.match(await text('detail'), /Open HeyCyan/);

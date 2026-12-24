@@ -431,6 +431,7 @@ const lines = [];
 function addLog(text, kind = '') {
   const line = `${new Date().toLocaleTimeString('en-GB')}  ${text}`;
   lines.push(line);
+  console.debug('[log] ' + line);                // the desktop app can save this to a test folder
   const box = $('log'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const el = document.createElement('div');
   el.textContent = line;                        // text only: device data is never treated as HTML
@@ -444,6 +445,7 @@ link.addEventListener('log', e => addLog(e.detail.text, e.detail.kind));
 link.addEventListener('state', e => {
   $('state').textContent = e.detail.title; $('state').dataset.kind = e.detail.kind; $('detail').textContent = e.detail.detail;
   $('connect').disabled = link.wanted; $('disconnect').disabled = !link.wanted;
+  sessionStorage.setItem('connected', link.wanted ? 'yes' : 'no');
 });
 link.addEventListener('info', e => { for (const [k, v] of Object.entries(e.detail)) if (v) $(k).textContent = v; });
 link.addEventListener('battery', e => { $('battery').textContent = `${e.detail.level}%${e.detail.charging ? ', charging' : ''}`; });
@@ -460,6 +462,14 @@ function explain(e) {
   if (e.name === 'NotFoundError') return 'No glasses chosen. Press Connect, pick the glasses in the list, then press Pair.';
   return 'Could not start.';
 }
+
+// The desktop app calls this after a reload, so editing the page does not mean pairing again.
+window.resumeGlasses = () => {
+  if (sessionStorage.getItem('connected') !== 'yes') return false;
+  addLog('Page reloaded. Reconnecting to the same glasses.');
+  $('connect').click();
+  return true;
+};
 
 $('connect').onclick = async () => {
   $('connect').disabled = true;

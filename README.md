@@ -17,11 +17,15 @@ logs what they send when you touch them.
 3. Press **Connect** and pick the glasses.
 
 To update, press **Ctrl+R**. The app downloads `app/glasses-link.html` from GitHub each time, and keeps the last
-good copy if it cannot. The window title says which one you have. Refreshing drops the Bluetooth connection, so
-press **Connect** again afterwards. Only changes inside `desktop/` need a new installer.
+good copy if it cannot. The window title says which one you have. The app then reconnects to the same glasses. Only changes inside `desktop/` need a new installer.
 
 While the repo is private, the app needs a GitHub key: **Settings > GitHub access** explains how to make one that can
 only read this repo.
+
+#### Test folder, for live editing
+
+**Settings > Use a test folder** makes the app use a copy of this repo on your computer instead of GitHub. The page
+reloads each time `app/glasses-link.html` is saved, and the log is written to `logs/glasses-link.log`.
 
 Anyone who can push to the branches listed in `desktop/main.js` can change what the app runs. The page is kept away
 from files and programs on the computer, but it can use the glasses you connect.

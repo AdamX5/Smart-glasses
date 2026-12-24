@@ -9,13 +9,25 @@ logs what they send when you touch them.
 
 **Not yet tried on real glasses.** It has only been tested against a simulator.
 
-### Run it
+### Run it on Windows
 
-1. Fully close HeyCyan on your phone, or turn the phone's Bluetooth off.
-2. Open `app/glasses-link.html` in Chrome or Edge on Windows. Brave blocks
-   Bluetooth pages by default, and Firefox, Safari, iPhone browsers and in-app previews will not work.
+1. Install `Glasses-Link-Setup.exe`, from the newest **Windows app** run on the repo's Actions page. It is not
+   signed, so Windows may show a warning.
+2. Fully close HeyCyan on your phone, or turn the phone's Bluetooth off.
 3. Press **Connect** and pick the glasses.
-4. Keep the tab visible, because browsers slow down hidden tabs.
+
+To update, press **Ctrl+R**. The app downloads `app/glasses-link.html` from GitHub each time, and keeps the last
+good copy if it cannot. The window title says which one you have. Refreshing drops the Bluetooth connection, so
+press **Connect** again afterwards. Only changes inside `desktop/` need a new installer.
+
+While the repo is private, the app needs a GitHub key: **Settings > GitHub access** explains how to make one that can
+only read this repo.
+
+Anyone who can push to the branches listed in `desktop/main.js` can change what the app runs. The page is kept away
+from files and programs on the computer, but it can use the glasses you connect.
+
+The page also works alone in Chrome or Edge. Brave blocks Bluetooth pages by default, and Firefox, Safari, iPhone
+browsers and in-app previews will not work.
 
 ### What it sends
 
@@ -32,7 +44,7 @@ settings, resetting, updating firmware or unlocking the glasses.
 
 ### Test
 
-`node test/glasses-link.test.js` (needs Playwright with Chromium)
+`node test/glasses-link.test.js` for the page and `npm test` in `desktop/` for the app. Both need Playwright.
 
 ### Protocol source
 

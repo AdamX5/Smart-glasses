@@ -1,0 +1,44 @@
+name: Windows app
+# Only the shell needs building. Changes to app/ reach installed copies on refresh.
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm install --no-save playwright@1.63.0
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - run: npm test
+      - run: npm run dist
+      - name: Install it and check that it starts
+        shell: pwsh
+        run: |
+          Start-Process dist/Glasses-Link-Setup.exe -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Glasses Link.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Not installed' }
+          $p = Start-Process $exe.FullName -PassThru
+          Start-Sleep 10
+          $p.Refresh()
+          if ($p.HasExited) { throw "Stopped with code $($p.ExitCode)" }
+          "Running, window title: $($p.MainWindowTitle)"
+          Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glasses-Link-Setup
+          path: desktop/dist/Glasses-Link-Setup.exe
+          if-no-files-found: error

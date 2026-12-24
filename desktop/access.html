@@ -1,0 +1,27 @@
+<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><title>GitHub access</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#1a1d1b,#e9ece9);--bg:light-dark(#fff,#1d201e);--muted:light-dark(#5b635e,#9ba49e);--line:light-dark(#d9ddd9,#323733);--accent:light-dark(#0b6b4f,#58c9a0);--on:light-dark(#fff,#0c1f18)}
+*{box-sizing:border-box}body{margin:0;padding:20px;height:100vh;display:flex;flex-direction:column;gap:12px;font:15px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+h1{font-size:1.15rem;margin:0}p,ol{margin:0;color:var(--muted)}ol{padding-left:20px}
+button,input{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-height:42px}
+button{cursor:pointer}button:hover{border-color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}.row{display:flex;gap:8px;justify-content:flex-end}
+#list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:3px}#list button{text-align:left;overflow-wrap:anywhere}#list .dim{color:var(--muted)}
+#error{color:light-dark(#a92b22,#f28b80)}</style></head><body>
+<h1>GitHub access</h1>
+<p>Only needed while the Smart-glasses repo is private. It lets this app download updates.</p>
+<ol><li>On GitHub, open Settings, Developer settings, Fine-grained tokens.</li>
+<li>Give a new token access to the Smart-glasses repo only.</li>
+<li>Set the Contents permission to Read-only.</li></ol>
+<input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="GitHub key" placeholder="Paste the key here">
+<p>It is stored encrypted on this computer and sent only to GitHub. Save an empty box to remove it.</p>
+<p id="error" role="alert"></p>
+<div class="row"><button id="cancel">Cancel</button><button id="save" class="primary">Save and refresh</button></div>
+<script>
+const $ = id => document.getElementById(id);
+$('save').onclick = async () => { $('error').textContent = await dialogs.saveKey($('key').value); };
+$('key').onkeydown = e => { if (e.key === 'Enter') $('save').click(); };
+$('cancel').onclick = () => close();
+addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+</script></body></html>

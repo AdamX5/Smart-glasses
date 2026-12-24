@@ -1,0 +1,41 @@
+{
+  "name": "glasses-link",
+  "productName": "Glasses Link",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Desktop shell for Glasses Link. The page inside updates from GitHub on every refresh.",
+  "author": "Smart-glasses project",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "io.github.adamx5.glasseslink",
+    "files": [
+      "main.js",
+      "dialog-preload.js",
+      "picker.html",
+      "access.html"
+    ],
+    "extraResources": [
+      {
+        "from": "../app/glasses-link.html",
+        "to": "glasses-link.html"
+      }
+    ],
+    "win": {
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Glasses-Link-Setup.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

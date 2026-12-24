@@ -16,10 +16,14 @@ logs what they send when you touch them.
 2. Fully close HeyCyan on your phone, or turn the phone's Bluetooth off.
 3. Press **Connect** and pick the glasses.
 
-To update, press **Ctrl+R**. The app downloads `app/glasses-link.html` from GitHub each time, and keeps the last
-good copy if it cannot. The window title says which one you have. The app then reconnects to the same glasses. Only changes inside `desktop/` need a new installer.
+The app looks for a new `app/glasses-link.html` on GitHub when its window is opened or clicked, and every 90 seconds.
+It swaps the new version in without dropping the glasses. Only a change to the page's `core` script, which holds the
+connection, needs a reload and a quick reconnect. A version that fails to start is rolled back.
 
-While the repo is private, the app needs a GitHub key: **Settings > GitHub access** explains how to make one that can
+This needs a public repo. With a private one, press **Ctrl+R** to update, which reconnects afterwards. If GitHub
+cannot be reached, the app keeps the last good copy. Only changes inside `desktop/` need a new installer.
+
+While the repo is private, **Ctrl+R** needs a GitHub key: **Settings > GitHub access** explains how to make one that can
 only read this repo.
 
 #### Test folder, for live editing

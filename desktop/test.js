@@ -82,6 +82,9 @@ setTimeout(() => { console.log('FAIL timed out'); process.exit(1); }, 90000).unr
       await win.waitForLoadState(); await new Promise(r => setTimeout(r, 200));   // let the reload settle, as a person would
     }
   });
+  const real = fs.readFileSync(path.join(__dirname, '../app/glasses-link.html'), 'utf8');
+  const remote = { html: real };
+  await app.context().route('https://api.github.com/**', r => r.fulfill({ status: 200, body: remote.html, headers: { 'access-control-allow-origin': '*' } }));
   await test('the real page loads and runs in the shell', async () => {
     const errors = []; win.on('pageerror', e => errors.push(e.message)); win.on('console', m => m.type() === 'error' && errors.push(m.text()));
     await menu('Use the built-in version'); await win.waitForSelector('#connect'); await title(/built-in/);
@@ -91,6 +94,14 @@ setTimeout(() => { console.log('FAIL timed out'); process.exit(1); }, 90000).unr
     console.log('     connect without an adapter says:', (await win.textContent('#log')).split('\n').pop().slice(-170));
     if (process.env.SHOT) await win.screenshot({ path: process.env.SHOT + '/shell.png' });
     assert.deepEqual(errors, []);
+  });
+  await test('the page updates itself inside the shell, without a reload', async () => {
+    await win.evaluate(() => { window.stillHere = true; TIMING.updateGap = 0; });
+    remote.html = real.replace(/(name="version" content=")\d+/, '$1950').replace("'Bottom switch'];", "'Bottom switch', 'Live update'];");
+    await win.evaluate(() => Core.check());
+    await win.waitForFunction(() => /950/.test(document.getElementById('version').textContent) && /Live update/.test(document.getElementById('gestures').textContent));
+    assert.equal(await win.evaluate(() => window.stillHere), true);
+    remote.html = real;
   });
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-')); const file = path.join(repo, 'app', 'glasses-link.html');
   const choose = dir => app.evaluate(({ dialog }, d) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] }); dialog.showMessageBox = async () => { globalThis.warned = true; return {}; }; }, dir);

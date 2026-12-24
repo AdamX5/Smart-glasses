@@ -57,9 +57,9 @@ function simulate(opts) {
   const browser = await chromium.launch();
   const errors = [];
   let passed = 0;
-  async function test(name, opts, fn) {
+  async function test(name, opts, fn, faultsExpected) {
     const page = await browser.newPage();
-    page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
+    page.on('pageerror', e => faultsExpected || errors.push(`${name}: ${e.message}`));
     await page.addInitScript(simulate, opts);
     await page.goto(url);
     const text = id => page.textContent('#' + id);
@@ -183,13 +183,72 @@ function simulate(opts) {
     await page.reload();
     assert.match(await box('Left button'), /photo taken/); assert.match(await box('Swipe back'), /Nothing detected/); assert.match(await box('Right button'), /Not tested/);
   });
+  const fs = require('fs');
+  const source = fs.readFileSync(path.resolve(__dirname, '../app/glasses-link.html'), 'utf8');
+  const next = (v, edit = x => x) => edit(source.replace(/(name="version" content=")\d+/, `$1${v}`));
+  const serve = async (page, gh) => {
+    await page.addInitScript(() => { window.GLASSES_LINK_UPDATE_URL = 'https://updates.test/page'; });
+    await page.route('https://updates.test/**', r => { gh.calls = (gh.calls || 0) + 1; return r.fulfill({ status: gh.status || 200, body: gh.html, headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-ratelimit-reset', ...gh.headers } }); });
+    await page.reload();
+    await page.evaluate(() => { TIMING.updateGap = 0; });
+  };
+  await test('updates while connected: same connection, log and results, no doubled handling', {}, async ({ page, text, until, sim }) => {
+    const gh = { html: source }; await serve(page, gh); await until('updates', /Up to date/);
+    await page.click('#connect'); await until('media', /photos/);
+    await page.click('text="Left button"'); await sim(() => window.sim.send(0x73, [2, 0, 1]));
+    gh.html = next(901, x => x.replace("'Bottom switch'];", "'Bottom switch', 'Brand new'];").replace('--bg: light-dark(#f4f5f3', '--bg: light-dark(#123456'));
+    await sim(() => Core.check()); await until('updates', /waiting for the control test/);
+    await page.click('text="Tap"'); await page.evaluate(() => { document.querySelector('#gestures button').click(); });
+    await page.evaluate(() => { Core.current.busy = () => false; }); await sim(() => Core.check());
+    await until('version', /901/); await until('media', /5 photos/);
+    assert.match(await text('log'), /Updated to version 901 without disconnecting/);
+    assert.match(await text('log'), /Chosen: M99_xxxx/);
+    assert.match(await text('gestures'), /Left buttonphoto taken[^]*Brand new/);
+    assert.equal(await sim(() => window.sim.connects), 1); assert.equal(await text('drops'), '0');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(18, 52, 86)');
+    await page.click('#clear'); await sim(() => window.sim.send(0x73, [3, 1]));
+    assert.equal((await text('log')).match(/EVENT AI button/g).length, 1);
+    const before = await sim(() => window.sim.writes.length); await page.waitForTimeout(550);
+    const sent = await sim(() => window.sim.writes.length) - before; assert.ok(sent >= 3 && sent <= 6, `one set of checks, saw ${sent}`);
+    await page.click('#disconnect'); assert.equal(await text('state'), 'Not connected');
+    await page.click('#connect'); await until('state', /^Connected$/);
+  });
+  await test('a faulty update is rolled back while connected', {}, async ({ page, text, until, sim }) => {
+    const gh = { html: source }; await serve(page, gh);
+    await page.click('#connect'); await until('media', /photos/);
+    for (const [v, bad] of [[902, "$('nothing-here').textContent = 1;"], [903, 'const = ;']]) {
+      gh.html = next(v, x => x.replace("  link.lines.forEach(addLine);", '  ' + bad));
+      await sim(() => Core.check()); await until('updates', new RegExp(`Version ${v} is faulty`));
+    }
+    await until('media', /photos/); assert.equal(await text('state'), 'Connected'); assert.match(await text('version'), /version \d+$/);
+    assert.equal(await sim(() => window.sim.connects), 1);
+    gh.html = source.slice(0, 5000); await sim(() => Core.check()); await until('updates', /incomplete/);
+    gh.html = next(1); await sim(() => Core.check()); await until('updates', /Up to date/);
+  }, true);
+  await test('an update to the connection code reloads the page, once', {}, async ({ page, sim }) => {
+    const gh = { html: source }; await serve(page, gh);
+    gh.html = next(904, x => x.replace('/* ========== CORE', '/* changed ========== CORE'));
+    await Promise.all([page.waitForNavigation(), sim(() => { Core.check(); })]);
+    await page.waitForTimeout(200); assert.match(await page.textContent('#log'), /changes the connection itself/);
+  });
+  await test('says why updates are unavailable, and backs off when limited', {}, async ({ page, until, sim }) => {
+    const gh = { status: 404, html: '' }; await serve(page, gh); await sim(() => Core.check()); await until('updates', /repo is private/);
+    gh.status = 403; gh.headers = { 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) };
+    await sim(() => Core.check()); await until('updates', /60 checks an hour/);
+    const n = gh.calls; await sim(() => Core.check()); assert.equal(gh.calls, n);
+  });
+  await test('dangerous commands are blocked in the core as well', {}, async ({ page, until }) => {
+    await page.click('#connect'); await until('media', /photos/);
+    const r = await page.evaluate(() => [[1, []], [6, []], [0xfc, []], [0x72, []], [0x41, [2, 1, 5]], [0x41, [2, 1, 10]], [0x41, [2, 1, 14]], [0x41, [2, 1, 15]], [0x41, [1, 4]], [0x42, [0, 0]]].map(([o, p]) => forbidden(Protocol.encode(o, p))));
+    assert.deepEqual(r, [...Array(9).fill(true), false]);
+  });
   await test('media control listener turns on and off', {}, async ({ page, text }) => {
     await page.click('#mediaKeys'); await page.waitForFunction(() => /Listening for/.test(document.getElementById('log').textContent));
     await page.click('#mediaKeys'); assert.match(await text('log'), /Stopped listening/);
   });
   for (const [name, fail, want] of [
     ['closed list', ['User cancelled the requestDevice() chooser.', 'NotFoundError'], /No glasses chosen/],
-    ['browser with Bluetooth switched off', ['Web Bluetooth API globally disabled.', 'NotFoundError'], /switched off\. Open the file in Edge/],
+    ['browser with Bluetooth switched off', ['Web Bluetooth API globally disabled.', 'NotFoundError'], /switched off\. Use the Glasses Link app/],
     ['embedded preview', ['Access to the feature "bluetooth" is disallowed by permissions policy.', 'SecurityError'], /preview blocks Bluetooth/],
     ['embedded preview, other wording', ['Access to the feature "bluetooth" is disabled by permission policy.', 'SecurityError'], /preview blocks Bluetooth/],
     ['no adapter', ['Bluetooth adapter not available.', 'NotFoundError'], /No working Bluetooth/],

@@ -180,7 +180,9 @@ function simulate(opts) {
     await page.click('text="Tap"'); await page.click('text="Bottom switch"'); await sim(() => window.sim.drop());
     await until('log', /RESULT Tap: nothing detected[^]*RESULT Bottom switch: connection dropped/);
     await sim(() => window.sim.send(0x73, [3, 1]));
+    assert.equal(await text('tested'), '4 of 9 tested');
     await page.reload();
+    assert.equal(await text('tested'), '4 of 9 tested');
     assert.match(await box('Left button'), /photo taken/); assert.match(await box('Swipe back'), /Nothing detected/); assert.match(await box('Right button'), /Not tested/);
   });
   const fs = require('fs');

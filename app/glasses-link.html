@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="4"><!-- raise this with every change: apps only take a higher number -->
+<meta name="version" content="5"><!-- raise this with every change: apps only take a higher number -->
 <title>Glasses Link</title>
 <style id="app-style">
   :root {
@@ -85,7 +85,7 @@
   </section>
 
   <section>
-    <h2>Controls</h2>
+    <h2>Controls <span id="tested" class="hint"></span></h2>
     <p class="hint">Press a control here, then use it on the glasses within five seconds. The result appears under its name.</p>
     <div id="gestures"></div>
     <p class="hint" style="margin-bottom:8px">Some gestures may arrive as media controls instead. To catch those, set the glasses as this computer's sound output, then turn this on. It plays a near-silent track.</p>
@@ -676,6 +676,7 @@ Core.mount(() => {
   function showResult(name) {
     const r = results[name];
     showControl(name, !r ? '' : r.length ? 'found' : 'none', !r ? 'Not tested' : r.join(', ') || 'Nothing detected');
+    $('tested').textContent = `${CONTROLS.filter(c => results[c]).length} of ${CONTROLS.length} tested`;
   }
   function finishListening() {
     if (!listening) return;

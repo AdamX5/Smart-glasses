@@ -25,12 +25,17 @@ From two logs of the owner's own pair, 25 December 2026 (their local time). Nilo
 | Left button twice | Takes a picture for the app | `73 02 00 08 02 00`. The stored photo count stays the same |
 | Hold the left button, 2 s | Starts a sound recording, light on | `73 0b` every 3 s |
 | Left button, while recording | Stops and saves it, light off | `73 01`, sound count up |
-| Bottom switch | Power | Connection drops |
+| Bottom switch | Power or Bluetooth, not settled | Connection drops |
 
-The light going off is the owner's correction: the app only offered "Light came on" at the time.
+Pictures from the left button arrive in the app in about 2 seconds (confirmed by the owner, version 9).
 
-Not settled: the connection also dropped in the "Glasses off and on" step. Either the glasses sense being taken
-off, or they were switched off at the power switch.
+The light: the owner corrected the results to say it went off when a recording stopped. They may have missed short
+blinks, so "no light" is not certain for any control.
+
+Not settled:
+- Whether the bottom switch turns off the power or only Bluetooth.
+- Whether the glasses can sense being worn. They were never on the owner's face during the tests, and the drop in the
+  "Glasses off and on" step came from the bottom switch, so there is no evidence of it.
 
 File counts in `73 01`: photos, videos, sounds, two bytes each. Microphone audio: about 50 packets a second of 40
 bytes, 239 packets each time.

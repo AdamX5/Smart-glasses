@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="5"><!-- raise this with every change: apps only take a higher number -->
+<meta name="version" content="6"><!-- raise this with every change: apps only take a higher number -->
 <title>Glasses Link</title>
 <style id="app-style">
   :root {
@@ -39,8 +39,10 @@
   #gestures { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin: 12px 0; }
   #gestures button { text-align: left; }
   #gestures span { display: block; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
-  #gestures [data-result=listening] { border-color: var(--warn); }
-  #gestures [data-result=found] { border-color: var(--accent); }
+  #gestures [data-result=listening], #gestures [data-result=now] { opacity: 1; border-color: var(--warn); }
+  #gestures [data-result=now] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  #gestures [data-result=now] span { color: inherit; font-weight: 700; }
+  #gestures [data-result=found] { opacity: 1; border-color: var(--accent); }
   #gestures [data-result=found] span { color: var(--accent); }
   #log { height: 320px; overflow: auto; margin: 12px 0 0; padding: 12px; background: var(--bg); border-radius: 8px; font: 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mark { color: var(--accent); font-weight: 700; }
@@ -86,9 +88,9 @@
 
   <section>
     <h2>Controls <span id="tested" class="hint"></span></h2>
-    <p class="hint">Press a control here, then use it on the glasses within five seconds. The result appears under its name.</p>
+    <p class="hint">Press a control here and wait for <strong>Now</strong>, then use it on the glasses. The app compares the photo count and volume before and after, and listens for anything the glasses send.</p>
     <div id="gestures"></div>
-    <p class="hint" style="margin-bottom:8px">Some gestures may arrive as media controls instead. To catch those, set the glasses as this computer's sound output, then turn this on. It plays a near-silent track.</p>
+    <p class="hint" style="margin-bottom:8px">Some gestures may arrive as media controls. To catch those, set the glasses as this computer's sound output and pause other music. Each test turns this on for you and plays a near-silent track.</p>
     <button id="mediaKeys" aria-pressed="false">Listen for media controls</button>
   </section>
 
@@ -436,6 +438,7 @@ window.Protocol = (() => {
     battery:  Object.freeze({ op: 0x42, payload: Object.freeze([0, 0]) }),
     features: Object.freeze({ op: 0x47, payload: Object.freeze([1, 0]) }),
     media:    Object.freeze({ op: 0x41, payload: Object.freeze([2, 4]) }),
+    volume:   Object.freeze({ op: 0x51, payload: Object.freeze([1]) }),
   });
 
   // Rebuilds frames split over several notifications. Once a frame is open it goes
@@ -491,6 +494,9 @@ window.Protocol = (() => {
     if (p.length < 8 || p[1] !== 4) return null;
     return { photos: le16(p, 2), videos: le16(p, 4), audio: le16(p, 6) };
   }
+  function parseVolume(p) {
+    return p.length < 14 ? null : { 'music volume': p[4], 'call volume': p[8], 'system volume': p[12] };
+  }
   const isLocked = f => f.op === 0x41 && f.payload.length === 1 && f.payload[0] === 3;
 
   const EVENTS = {
@@ -514,7 +520,7 @@ window.Protocol = (() => {
     return `${op} ${hex(p)}${f.crcOk ? '' : ' [checksum mismatch]'}`;
   }
 
-  return { crc16, encode, REQUESTS, Reassembler, parseBattery, parseVersion, parseMedia, isLocked, eventName, describe, hex };
+  return { crc16, encode, REQUESTS, Reassembler, parseBattery, parseVersion, parseMedia, parseVolume, isLocked, eventName, describe, hex };
 })();
 
 /* ---------- Everything below runs again for each new version ---------- */
@@ -525,6 +531,7 @@ Core.mount(() => {
   const $ = id => document.getElementById(id);
 
   /* Talking to the glasses: one request at a time, each matched to its reply. */
+  let reading = {}; const unsupported = new Set();
   let frames = new Protocol.Reassembler(), waiting = null, queue = Promise.resolve();
 
   function request(name, id) {
@@ -590,8 +597,10 @@ Core.mount(() => {
       if (f.op === 0x42) showBattery(Protocol.parseBattery(p));
       if (f.op === 0x73 && p[0] === 5) showBattery(Protocol.parseBattery(p.slice(1)));
       if (f.op === 0x43) for (const [k, v] of Object.entries(Protocol.parseVersion(p) || {})) if (v) $(k).textContent = v;
+      if (f.op === 0x51) Object.assign(reading, Protocol.parseVolume(p));
       if (f.op === 0x41) {
         const m = Protocol.parseMedia(p);
+        if (m) Object.assign(reading, m);
         if (Protocol.isLocked(f)) {
           $('lock').textContent = 'No, locked by their firmware';
           $('detail').textContent = 'Locked. Open HeyCyan until it connects, close it fully, then connect here again without restarting the glasses.';
@@ -653,20 +662,27 @@ Core.mount(() => {
     if (box.childElementCount > 2000) box.firstChild.remove();
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
+  // The facts that matter most go first, so a pasted log is quick to read.
+  function summary() {
+    const facts = [...document.querySelectorAll('dl div')].map(d => `${d.children[0].textContent}: ${d.children[1].textContent}`);
+    const tests = CONTROLS.map(c => `${c}: ${!results[c] ? 'not tested' : results[c].join(', ') || 'nothing detected'}`);
+    return [`Glasses Link version ${Core.version}`, $('state').textContent, ...facts, '', ...tests, '', ''].join('\n');
+  }
   on('log', e => addLine(e.detail));
   $('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(link.lines.map(l => l.text).join('\n')); $('copy').textContent = 'Copied'; }
+    try { await navigator.clipboard.writeText(summary() + link.lines.map(l => l.text).join('\n')); $('copy').textContent = 'Copied'; }
     catch { getSelection().selectAllChildren($('log')); $('copy').textContent = 'Selected: press Ctrl+C'; }
     setTimeout(() => { if (live()) $('copy').textContent = 'Copy log'; }, 2500);
   };
   $('clear').onclick = () => { link.lines.length = 0; $('log').replaceChildren(); };
 
-  /* Control test: whatever arrives in the few seconds after pressing a control is credited to it. */
+  /* Control test: anything the glasses send, and any change in their photo count or volume, is credited
+     to the control being tested. Changing nothing is a result too. */
   const CONTROLS = ['Tap', 'Double tap', 'Triple tap', 'Press and hold', 'Swipe forward', 'Swipe back',
     'Left button', 'Right button', 'Bottom switch'];
   const LISTEN_MS = window.GLASSES_LINK_LISTEN || 5000;
-  let results = {}, listening = null;
-  try { results = JSON.parse(sessionStorage.getItem('results')) || {}; } catch { /* start afresh */ }
+  let results = {}, test = null;
+  try { results = JSON.parse(localStorage.getItem('results') || sessionStorage.getItem('results')) || {}; } catch { /* start afresh */ }
 
   function showControl(name, state, text) {
     const b = $('gestures').children[CONTROLS.indexOf(name)];
@@ -678,31 +694,54 @@ Core.mount(() => {
     showControl(name, !r ? '' : r.length ? 'found' : 'none', !r ? 'Not tested' : r.join(', ') || 'Nothing detected');
     $('tested').textContent = `${CONTROLS.filter(c => results[c]).length} of ${CONTROLS.length} tested`;
   }
-  function finishListening() {
-    if (!listening) return;
-    const { name, found, timer } = listening;
-    clearTimeout(timer);
-    listening = null;
-    results[name] = [...found];
-    sessionStorage.setItem('results', JSON.stringify(results));
+  function signal(what) {
+    if (!test || !test.ready) return;
+    test.found.add(what);
+    showControl(test.name, 'found', [...test.found].join(', '));
+  }
+  async function takeReading() {
+    reading = {};
+    for (const name of ['media', 'volume']) {
+      if (!link.tx || unsupported.has(name)) continue;
+      const id = link.session;
+      await request(name, id).catch(e => {
+        if (!live() || id !== link.session) return;
+        unsupported.add(name);                    // do not wait for it again in every test
+        link.log(`The glasses did not answer the ${name} request, so tests will skip it.`, 'error');
+      });
+    }
+    return { ...reading };
+  }
+  async function runTest(name) {
+    if (test) return;
+    if (!link.up) { showControl(name, 'none', 'Connect the glasses first'); return; }
+    test = { name, found: new Set(), ready: false };
+    const buttons = [...$('gestures').children];
+    for (const b of buttons) b.disabled = true;
+    showControl(name, 'listening', 'Getting ready, wait…');
+    if (!mediaKeys.on) { await within(mediaKeys.set(true), 2000, 'no sound output').catch(e => link.log(`Media controls unavailable: ${e.message}`, 'error')); if (live()) showMedia(); }
+    const before = await takeReading();
+    if (!live()) return;
+    test.ready = true;
+    link.log(`===== NOW: ${name} =====`, 'mark');
+    showControl(name, 'now', 'NOW: use it on the glasses');
+    await sleep(LISTEN_MS);
+    if (!live()) return;
+    const after = await takeReading();
+    if (!live()) return;
+    for (const k of Object.keys(before)) if (k in after && before[k] !== after[k]) signal(`${k} ${before[k]} → ${after[k]}`);
+    results[name] = [...test.found];
+    test = null;
+    localStorage.setItem('results', JSON.stringify(results));
+    for (const b of buttons) b.disabled = false;
     showResult(name);
     link.log(`RESULT ${name}: ${results[name].join(', ') || 'nothing detected'}`, 'mark');
-  }
-  function signal(what) {
-    if (!listening) return;
-    listening.found.add(what);
-    showControl(listening.name, 'found', [...listening.found].join(', '));
   }
   on('signal', e => signal(e.detail));
   for (const name of CONTROLS) {
     const b = document.createElement('button');
     b.append(name, document.createElement('span'));
-    b.onclick = () => {
-      finishListening();
-      link.log(`===== NOW: ${name} =====`, 'mark');
-      listening = { name, found: new Set(), timer: setTimeout(finishListening, LISTEN_MS) };
-      showControl(name, 'listening', 'Listening… use it on the glasses now');
-    };
+    b.onclick = () => runTest(name);
     $('gestures').append(b);
     showResult(name);
   }
@@ -736,9 +775,9 @@ Core.mount(() => {
   if (link.up) watch();                           // a new version taking over a connection already in use
 
   return {
-    busy: () => !!listening,
+    busy: () => !!test,
     dispose() {
-      stop.abort(); clearInterval(ticker); if (listening) clearTimeout(listening.timer);
+      stop.abort(); clearInterval(ticker);
       if (waiting) waiting.no(new Error('replaced by an update'));
     },
   };

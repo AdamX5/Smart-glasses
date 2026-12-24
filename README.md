@@ -39,7 +39,7 @@ browsers and in-app previews will not work.
 
 ### What it sends
 
-Four read requests: version, battery, supported features and media counts. It has no commands for changing
+Five read requests: version, battery, supported features, media counts and volume. It has no commands for changing
 settings, resetting, updating firmware or unlocking the glasses.
 
 ### Known limits

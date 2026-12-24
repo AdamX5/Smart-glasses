@@ -116,8 +116,8 @@ setTimeout(() => { console.log('FAIL timed out'); process.exit(1); }, 90000).unr
   });
   await test('test folder: saves the log', async () => {
     saveAs(fs.readFileSync(path.join(__dirname, '../app/glasses-link.html'), 'utf8')); await win.waitForSelector('#gestures button');
-    await win.click('text="Swipe back"');
-    await until(() => /NOW: Swipe back/.test(fs.readFileSync(path.join(repo, 'logs', 'glasses-link.log'), 'utf8')));
+    await win.evaluate(() => link.log('saved to the folder'));
+    await until(() => /saved to the folder/.test(fs.readFileSync(path.join(repo, 'logs', 'glasses-link.log'), 'utf8')));
   });
   await test('after a reload, goes back to the same glasses only if they were connected', async () => {
     const d = await offer([{ deviceId: 'g', deviceName: 'Mine' }]); await d.click('text=Mine', { timeout: 1500, noWaitAfter: true }).catch(() => {}); await until(async () => (await answers()).length);

@@ -452,12 +452,23 @@ link.addEventListener('lock', e => {
   if (e.detail) $('detail').textContent = 'Locked. Open HeyCyan until it connects, close it fully, then connect here again without restarting the glasses.';
 });
 
+// Browsers use NotFoundError both for a closed list and for Bluetooth being blocked, so read the message too.
+function explain(e) {
+  if (/permissions? policy/i.test(e.message)) return 'This preview blocks Bluetooth. Download the page and open the file in Edge or Chrome.';
+  if (/disabled/i.test(e.message)) return 'This browser has Bluetooth pages switched off. Open the file in Edge or Chrome instead.';
+  if (/adapter/i.test(e.message)) return 'No working Bluetooth found. Turn on Bluetooth on this computer and try again.';
+  if (e.name === 'NotFoundError') return 'No glasses chosen. Press Connect, pick the glasses in the list, then press Pair.';
+  return 'Could not start.';
+}
+
 $('connect').onclick = async () => {
   $('connect').disabled = true;
   for (const k of ['battery', 'protocol', 'lock', 'btFw', 'btHw', 'wifiFw', 'wifiHw', 'model', 'media']) $(k).textContent = '–';
   try { await link.choose(); }
   catch (e) {
-    addLog(e.name === 'NotFoundError' ? 'No glasses chosen.' : `Could not start: ${e.message}`, 'error');
+    const why = explain(e);
+    addLog(`${why} [${e.name}: ${e.message}]`, 'error');
+    if (!link.wanted) { $('state').textContent = 'Not connected'; $('state').dataset.kind = 'bad'; $('detail').textContent = why; }
     $('connect').disabled = link.wanted;
   }
 };

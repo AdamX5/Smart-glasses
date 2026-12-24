@@ -12,7 +12,8 @@ logs what they send when you touch them.
 ### Run it
 
 1. Fully close HeyCyan on your phone, or turn the phone's Bluetooth off.
-2. Open `app/glasses-link.html` in Chrome or Edge on Windows. Firefox, Safari and iPhone browsers will not work.
+2. Open `app/glasses-link.html` in Chrome or Edge on Windows. Brave blocks
+   Bluetooth pages by default, and Firefox, Safari, iPhone browsers and in-app previews will not work.
 3. Press **Connect** and pick the glasses.
 4. Keep the tab visible, because browsers slow down hidden tabs.
 

@@ -50,7 +50,7 @@ function simulate(opts) {
   sim.drop = () => { device.gatt.connected = false; device.dispatchEvent(new Event('gattserverdisconnected')); };
   Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: opts.none ? undefined : {
     getAvailability: async () => true,
-    requestDevice: async () => { if (opts.cancel) throw new DOMException('cancelled', 'NotFoundError'); return device; } } });
+    requestDevice: async () => { if (opts.fail) throw new DOMException(...opts.fail); return device; } } });
 }
 
 (async () => {
@@ -164,8 +164,15 @@ function simulate(opts) {
     await page.click('#mediaKeys'); await page.waitForFunction(() => /Listening for/.test(document.getElementById('log').textContent));
     await page.click('#mediaKeys'); assert.match(await text('log'), /Stopped listening/);
   });
-  await test('cancelled picker and missing Bluetooth are handled', { cancel: true }, async ({ page, text, until }) => {
-    await page.click('#connect'); await until('log', /No glasses chosen/);
+  for (const [name, fail, want] of [
+    ['closed list', ['User cancelled the requestDevice() chooser.', 'NotFoundError'], /No glasses chosen/],
+    ['browser with Bluetooth switched off', ['Web Bluetooth API globally disabled.', 'NotFoundError'], /switched off\. Open the file in Edge/],
+    ['embedded preview', ['Access to the feature "bluetooth" is disallowed by permissions policy.', 'SecurityError'], /preview blocks Bluetooth/],
+    ['embedded preview, other wording', ['Access to the feature "bluetooth" is disabled by permission policy.', 'SecurityError'], /preview blocks Bluetooth/],
+    ['no adapter', ['Bluetooth adapter not available.', 'NotFoundError'], /No working Bluetooth/],
+  ]) await test(`explains: ${name}`, { fail }, async ({ page, text }) => {
+    await page.click('#connect'); await page.waitForFunction(() => document.getElementById('state').dataset.kind === 'bad');
+    assert.match(await text('detail'), want); assert.ok((await text('log')).includes(fail[0]));
     assert.equal(await page.isDisabled('#connect'), false);
   });
   await test('browser without Bluetooth', { none: true }, async ({ page, text }) => {

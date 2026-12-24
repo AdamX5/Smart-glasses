@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glasses Link</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f4f5f3, #141615); --panel: light-dark(#fff, #1d201e);
+    --ink: light-dark(#1a1d1b, #e9ece9); --muted: light-dark(#5b635e, #9ba49e);
+    --line: light-dark(#d9ddd9, #323733); --accent: light-dark(#0b6b4f, #58c9a0);
+    --on-accent: light-dark(#fff, #0c1f18); --warn: light-dark(#8f4a00, #f0b05f);
+    --bad: light-dark(#a92b22, #f28b80);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0; line-height: 1.2; }
+  h2 { font-size: 1.05rem; margin: 0 0 4px; }
+  p { margin: 0; }
+  .hint { color: var(--muted); font-size: .92rem; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 16px; }
+  .top { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+  #state { font-size: 1.35rem; font-weight: 650; }
+  #state[data-kind=ok] { color: var(--accent); }
+  #state[data-kind=busy] { color: var(--warn); }
+  #state[data-kind=bad] { color: var(--bad); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 20px; margin: 0; }
+  dt { color: var(--muted); font-size: .85rem; }
+  dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #log { height: 320px; overflow: auto; margin: 12px 0 0; padding: 12px; background: var(--bg); border-radius: 8px; font: 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mark { color: var(--accent); font-weight: 700; }
+  .event { color: var(--warn); font-weight: 700; }
+  .error { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Glasses Link</h1>
+  <p class="hint">Connects to the glasses, stays connected and shows what they send. It only asks for readings and never changes their settings.</p>
+
+  <section>
+    <div class="top">
+      <div>
+        <p id="state" role="status" data-kind="idle">Not connected</p>
+        <p id="detail" class="hint">Fully close HeyCyan first. The glasses seem to accept one app at a time.</p>
+      </div>
+      <div class="row">
+        <button id="connect" class="primary">Connect</button>
+        <button id="disconnect" disabled>Disconnect</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <dl>
+      <div><dt>Connected for</dt><dd id="uptime">–</dd></div>
+      <div><dt>Dropped connections</dt><dd id="drops">0</dd></div>
+      <div><dt>Last data received</dt><dd id="lastData">–</dd></div>
+      <div><dt>Battery</dt><dd id="battery">–</dd></div>
+      <div><dt>Known protocol</dt><dd id="protocol">–</dd></div>
+      <div><dt>Accepts commands</dt><dd id="lock">–</dd></div>
+      <div><dt>Bluetooth firmware</dt><dd id="btFw">–</dd></div>
+      <div><dt>Bluetooth hardware</dt><dd id="btHw">–</dd></div>
+      <div><dt>Wi-Fi firmware</dt><dd id="wifiFw">–</dd></div>
+      <div><dt>Wi-Fi hardware</dt><dd id="wifiHw">–</dd></div>
+      <div><dt>Model number</dt><dd id="model">–</dd></div>
+      <div><dt>Stored on the glasses</dt><dd id="media">–</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Touch test</h2>
+    <p class="hint">Press a label here, then do that gesture on the glasses. Anything they send appears below the label in the log.</p>
+    <div class="row" id="gestures" style="margin:12px 0"></div>
+    <p class="hint" style="margin-bottom:8px">Some gestures may arrive as media controls instead. To catch those, set the glasses as this computer's sound output, then turn this on. It plays a near-silent track.</p>
+    <button id="mediaKeys" aria-pressed="false">Listen for media controls</button>
+  </section>
+
+  <section>
+    <div class="top">
+      <h2>Log</h2>
+      <div class="row"><button id="copy">Copy log</button><button id="clear">Clear</button></div>
+    </div>
+    <div id="log" tabindex="0" aria-label="Connection log"></div>
+  </section>
+</main>
+
+<script>
+'use strict';
+/* ---------- Protocol: framing and parsing, no Bluetooth or page access ----------
+   Frame: BC, opcode, payload length (LE16), CRC-16/MODBUS of payload (LE16), payload. */
+const Protocol = (() => {
+  const HEADER = 6, MAX_FRAME = 4096;
+
+  function crc16(bytes) {
+    let crc = 0xffff;
+    for (const b of bytes) {
+      crc ^= b;
+      for (let i = 0; i < 8; i++) crc = crc & 1 ? (crc >> 1) ^ 0xa001 : crc >> 1;
+    }
+    return crc;
+  }
+
+  function encode(op, payload) {
+    const crc = crc16(payload), n = payload.length;
+    return Uint8Array.of(0xbc, op, n & 255, n >> 8, crc & 255, crc >> 8, ...payload);
+  }
+
+  // The only requests this app can send. All are reads. Firmware update, reset,
+  // restart and authorisation commands are deliberately absent.
+  const REQUESTS = Object.freeze({
+    version:  Object.freeze({ op: 0x43, payload: Object.freeze([0, 0]) }),
+    battery:  Object.freeze({ op: 0x42, payload: Object.freeze([0, 0]) }),
+    features: Object.freeze({ op: 0x47, payload: Object.freeze([1, 0]) }),
+    media:    Object.freeze({ op: 0x41, payload: Object.freeze([2, 4]) }),
+  });
+
+  // Rebuilds frames split over several notifications. Once a frame is open it goes
+  // by length alone, because 0xBC can also occur inside a frame.
+  class Reassembler {
+    constructor(staleMs = 2000) { this.staleMs = staleMs; this.buf = []; this.at = 0; }
+    push(chunk, now = Date.now()) {
+      const out = [];
+      if (this.buf.length && now - this.at > this.staleMs) {
+        out.push({ unframed: Uint8Array.from(this.buf) });
+        this.buf = [];
+      }
+      this.at = now;
+      for (const b of chunk) this.buf.push(b);
+      while (this.buf.length) {
+        if (this.buf[0] !== 0xbc) {
+          const next = this.buf.indexOf(0xbc);
+          out.push({ unframed: Uint8Array.from(this.buf.splice(0, next < 0 ? this.buf.length : next)) });
+          continue;
+        }
+        if (this.buf.length < HEADER) break;
+        const size = HEADER + this.buf[2] + this.buf[3] * 256;
+        if (size > MAX_FRAME) { out.push({ unframed: Uint8Array.from(this.buf.splice(0, 1)) }); continue; }
+        if (this.buf.length < size) break;
+        const raw = Uint8Array.from(this.buf.splice(0, size));
+        const payload = raw.slice(HEADER);
+        out.push({ op: raw[1], payload, raw, crcOk: crc16(payload) === raw[4] + raw[5] * 256 });
+      }
+      return out;
+    }
+  }
+
+  const le16 = (p, i) => p[i] + p[i + 1] * 256;
+
+  // Parsers return null when a reply is too short, never guessed values.
+  function parseBattery(p) {
+    if (!p.length || p[0] > 100) return null;
+    return { level: p[0], charging: p.length > 1 ? p[1] === 1 : null };
+  }
+  function parseVersion(p) {
+    if (p.length < 9) return null;
+    const out = {};
+    let at = 9;
+    for (const [i, key] of ['btFw', 'btHw', 'wifiFw', 'wifiHw'].entries()) {
+      const end = at + le16(p, 1 + i * 2);
+      if (end > p.length) return null;
+      out[key] = new TextDecoder().decode(p.slice(at, end)).replace(/[\0\s]+$/, '');
+      at = end;
+    }
+    return out;
+  }
+  function parseMedia(p) {
+    if (p.length < 8 || p[1] !== 4) return null;
+    return { photos: le16(p, 2), videos: le16(p, 4), audio: le16(p, 6) };
+  }
+  const isLocked = f => f.op === 0x41 && f.payload.length === 1 && f.payload[0] === 3;
+
+  const EVENTS = {
+    0x01: 'count of files not yet synced', 0x02: 'photo taken', 0x03: 'AI button or wake word',
+    0x04: 'firmware update progress', 0x05: 'battery update', 0x07: 'firmware update result',
+    0x08: 'Wi-Fi address', 0x09: 'Wi-Fi error', 0x0a: 'voice window ended',
+    0x0b: 'Wi-Fi chip temperature', 0x0c: 'voice playback paused',
+  };
+  const eventName = p => EVENTS[p[0]] || 'UNKNOWN event (interesting)';
+
+  const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join(' ');
+
+  // Text safe to share: recorded sound, pictures and hotspot passwords are left out.
+  function describe(f) {
+    const op = '0x' + f.op.toString(16).padStart(2, '0');
+    const p = f.payload;
+    if (f.op === 0x59) return `${op} microphone audio, ${p.length} bytes (withheld)`;
+    if (f.op === 0xfd) return `${op} picture data, ${p.length} bytes (withheld)`;
+    if (f.op === 0x2e) return `${op} Bluetooth address (withheld)`;
+    if (f.op === 0x41 && p.length > 5 && p[1] === 1 && p[2] === 4) return `${op} hotspot details (withheld)`;
+    return `${op} ${hex(p)}${f.crcOk ? '' : ' [checksum mismatch]'}`;
+  }
+
+  // Names often end in the last four digits of the Bluetooth address.
+  const safeName = n => (n || 'unnamed device').replace(/([_ -])[0-9a-f]{4,}$/i, '$1xxxx');
+
+  return { crc16, encode, REQUESTS, Reassembler, parseBattery, parseVersion, parseMedia, isLocked, eventName, describe, hex, safeName };
+})();
+
+/* ---------- Connection: one device, serial requests, automatic reconnect ---------- */
+const TIMING = Object.assign({
+  connect: 20000, reply: 8000, gap: 150, check: 20000, backoff: [1000, 2000, 4000, 8000, 15000, 30000],
+}, window.GLASSES_LINK_TIMING);
+
+const UUID = {
+  control: 'de5bf728-d711-4e47-af26-65e3012a5dc7',
+  write:   'de5bf72a-d711-4e47-af26-65e3012a5dc7',
+  notify:  'de5bf729-d711-4e47-af26-65e3012a5dc7',
+  info: 0x180a,
+};
+const full = n => typeof n === 'number' ? `0000${n.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb` : n;
+// Browsers only reveal services named in advance, so this lists every one reported for this family.
+const SERVICES = [UUID.control, UUID.info, 0x180f, 0xae30, 0xae3a, 0x3802, 0xfee1, 0xfee7,
+  '6e40fff0-b5a3-f393-e0a9-e50e24dcca9e', '7905fff0-b5ce-4e99-a40f-4b1e122d00d0'];
+// Serial number (2A25) and System ID (2A23) are skipped because they identify the owner's unit.
+const INFO = { 0x2a24: 'model', 0x2a26: 'btFw', 0x2a27: 'btHw' };
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function within(promise, ms, message) {
+  let t;
+  return Promise.race([promise, new Promise((_, no) => { t = setTimeout(() => no(new Error(message)), ms); })])
+    .finally(() => clearTimeout(t));
+}
+
+class GlassesLink extends EventTarget {
+  constructor() {
+    super();
+    this.device = null; this.wanted = false; this.session = 0; this.drops = 0;
+    this.connectedAt = 0; this.lastData = 0; this.waiting = null; this.queue = Promise.resolve();
+  }
+  emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+  log(text, kind = '') { this.emit('log', { text, kind }); }
+  state(kind, title, detail) { this.emit('state', { kind, title, detail }); }
+
+  async choose() {
+    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+    if (this.device !== device) {
+      this.device = device;
+      device.addEventListener('gattserverdisconnected', () => { if (device === this.device) this.onDrop(); });
+    }
+    this.wanted = true; this.drops = 0;
+    this.log(`Chosen: ${Protocol.safeName(device.name)}`);
+    await this.run();
+  }
+
+  // Keeps trying until connected or the user stops. Only one loop runs at a time.
+  async run() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      for (let attempt = 0; this.wanted; attempt++) {
+        const id = ++this.session;
+        try {
+          this.state('busy', attempt ? 'Reconnecting…' : 'Connecting…', Protocol.safeName(this.device.name));
+          await this.open(id);
+          return;
+        } catch (e) {
+          this.session++;                       // ignore late callbacks from the failed attempt
+          this.device.gatt.disconnect();
+          if (!this.wanted) return;
+          const wait = TIMING.backoff[Math.min(attempt, TIMING.backoff.length - 1)];
+          this.log(`Connection failed: ${e.message}. Trying again in ${wait / 1000} s.`, 'error');
+          this.state('busy', 'Trying again soon…', 'Check that the glasses are on, close by and not connected to HeyCyan.');
+          await sleep(wait);
+        }
+      }
+    } finally { this.running = false; }
+  }
+
+  async open(id) {
+    const alive = () => { if (id !== this.session || !this.device.gatt.connected) throw new Error('the glasses disconnected'); };
+    const server = await within(this.device.gatt.connect(), TIMING.connect, 'the glasses did not answer');
+    const services = await within(server.getPrimaryServices(), TIMING.connect, 'could not list services');
+    alive();
+    this.log('Known services found: ' + (services.map(s => s.uuid.slice(0, 8)).join(', ') || 'none'));
+
+    this.tx = null; this.infoChar = null;
+    this.frames = new Protocol.Reassembler();
+    // Control channel first; its notifications must be on before anything is sent.
+    services.sort((a, b) => (b.uuid === UUID.control) - (a.uuid === UUID.control));
+    for (const service of services) {
+      const chars = await within(service.getCharacteristics(), TIMING.connect, 'could not read services').catch(e => {
+        this.log(`${service.uuid.slice(0, 8)}: ${e.message}`, 'error'); return [];
+      });
+      alive();
+      if (service.uuid === full(UUID.info)) { await this.readInfo(chars); alive(); continue; }
+      for (const c of chars) {
+        if (service.uuid === UUID.control && c.uuid === UUID.write) this.tx = c;
+        if (!c.properties.notify && !c.properties.indicate) continue;
+        const main = c.uuid === UUID.notify;
+        // Browsers reuse the characteristic object, so replace the handler rather than add another.
+        c.oncharacteristicvaluechanged = ev => {
+          if (id !== this.session) return;
+          const v = ev.target.value;
+          this.onData(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), main ? null : c.uuid.slice(0, 8));
+        };
+        try { await within(c.startNotifications(), TIMING.reply, 'timed out'); }
+        catch (e) {
+          if (main) throw new Error('could not listen to the control channel');
+          this.log(`Could not listen to ${c.uuid.slice(0, 8)}: ${e.message}`, 'error');
+        }
+        alive();
+      }
+    }
+    this.connectedAt = this.connectedAt || Date.now();
+    this.emit('info', { protocol: this.tx ? 'Yes, HeyCyan' : 'Not found' });
+    if (this.tx) this.state('ok', 'Connected', 'HeyCyan protocol found.');
+    else this.state('ok', 'Connected, but not a known protocol', 'Copy the log and send it over, so we can work out what these glasses use.');
+    this.log(this.tx ? 'Connected. HeyCyan control channel found.' : 'Connected, but the HeyCyan control channel is missing.');
+    this.watch(id);
+  }
+
+  async readInfo(chars) {
+    for (const [short, key] of Object.entries(INFO)) {
+      const c = chars.find(x => x.uuid === full(Number(short)));
+      if (!c || !c.properties.read) continue;
+      try {
+        const text = new TextDecoder().decode(await within(c.readValue(), TIMING.reply, 'timed out')).replace(/[\0\s]+$/, '');
+        this.infoChar = c; this.lastData = Date.now();
+        this.emit('info', { [key]: text });
+        this.log(`Device information, ${key}: ${text}`);
+      } catch (e) { this.log(`Could not read ${key}: ${e.message}`, 'error'); }
+    }
+  }
+
+  // First readings, then a regular check that the glasses are really still there.
+  async watch(id) {
+    const current = () => id === this.session && this.wanted;
+    if (this.tx) for (const name of ['version', 'battery', 'features', 'media']) {
+      if (!current()) return;
+      await this.request(name, id).catch(e => { if (current()) this.log(`${name}: ${e.message}`, 'error'); });
+    }
+    let misses = 0;
+    while (current()) {
+      await sleep(TIMING.check);
+      if (!current()) return;
+      const asked = Date.now();
+      try {
+        if (this.tx) await this.request('battery', id);
+        else if (this.infoChar) { await within(this.infoChar.readValue(), TIMING.reply, 'no reply'); this.lastData = Date.now(); }
+        misses = 0;
+      } catch (e) {
+        if (!current()) return;
+        if (this.lastData >= asked) { misses = 0; continue; }   // other data arrived, so the link is alive
+        misses++;
+        this.log(`Connection check ${misses} of 3 missed: ${e.message}`, 'error');
+        if (misses >= 3) { this.log('The glasses stopped answering. Reconnecting.', 'error'); this.device.gatt.disconnect(); this.onDrop(); return; }
+      }
+    }
+  }
+
+  request(name, id) {
+    const { op, payload } = Protocol.REQUESTS[name];
+    const job = this.queue.then(async () => {
+      if (id !== this.session) throw new Error('disconnected');
+      const bytes = Protocol.encode(op, payload);
+      let settle;
+      const reply = new Promise((yes, no) => { settle = { yes, no }; });
+      reply.catch(() => {});
+      this.waiting = { op, ...settle };
+      try {
+        this.log(`→ ${name}: ${Protocol.hex(bytes)}`);
+        const send = this.tx.properties.writeWithoutResponse ? this.tx.writeValueWithoutResponse(bytes) : this.tx.writeValueWithResponse(bytes);
+        await within(Promise.all([send, reply]), TIMING.reply, 'no reply');
+      } finally { this.waiting = null; }
+      await sleep(TIMING.gap);
+    });
+    this.queue = job.catch(() => {});
+    return job;
+  }
+
+  onData(bytes, other) {
+    this.lastData = Date.now();
+    if (other) { this.log(`← channel ${other}: ${Protocol.hex(bytes)}`, 'event'); return; }
+    for (const f of this.frames.push(bytes)) {
+      if (f.unframed) { this.log(`← unrecognised data: ${f.unframed.length} bytes`, 'error'); continue; }
+      this.onFrame(f);
+    }
+  }
+
+  onFrame(f) {
+    const p = f.payload;
+    if (f.op === 0x73) this.log(`← EVENT ${Protocol.eventName(p)}: ${Protocol.describe(f)}`, 'event');
+    else this.log(`← ${Protocol.describe(f)}`);
+    if (f.crcOk) {
+      if (f.op === 0x42) { const b = Protocol.parseBattery(p); if (b) this.emit('battery', b); }
+      if (f.op === 0x73 && p[0] === 5) { const b = Protocol.parseBattery(p.slice(1)); if (b) this.emit('battery', b); }
+      if (f.op === 0x43) { const v = Protocol.parseVersion(p); if (v) this.emit('info', v); }
+      if (f.op === 0x41) {
+        const m = Protocol.parseMedia(p);
+        if (Protocol.isLocked(f)) this.emit('lock', true);
+        else if (m) { this.emit('lock', false); this.emit('info', { media: `${m.photos} photos, ${m.videos} videos, ${m.audio} recordings` }); }
+      }
+    }
+    if (this.waiting && this.waiting.op === f.op) this.waiting.yes();
+  }
+
+  onDrop() {
+    const wasUp = this.connectedAt;
+    this.session++; this.connectedAt = 0;
+    if (this.waiting) this.waiting.no(new Error('disconnected'));
+    if (!this.wanted || !wasUp) return;         // stopped by the user, or run() is already retrying
+    this.drops++;
+    this.log(`Connection lost after ${Math.round((Date.now() - wasUp) / 1000)} s.`, 'error');
+    this.run();
+  }
+
+  stop() {
+    this.wanted = false;
+    this.session++; this.connectedAt = 0;
+    if (this.waiting) this.waiting.no(new Error('disconnected'));
+    if (this.device) this.device.gatt.disconnect();
+    this.log('Disconnected by you.');
+    this.state('idle', 'Not connected', 'Press Connect to start again.');
+  }
+}
+
+/* ---------- Page ---------- */
+const $ = id => document.getElementById(id);
+const link = new GlassesLink();
+const lines = [];
+
+function addLog(text, kind = '') {
+  const line = `${new Date().toLocaleTimeString('en-GB')}  ${text}`;
+  lines.push(line);
+  const box = $('log'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const el = document.createElement('div');
+  el.textContent = line;                        // text only: device data is never treated as HTML
+  if (kind) el.className = kind;
+  box.append(el);
+  if (lines.length > 2000) { lines.shift(); box.firstChild.remove(); }
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+link.addEventListener('log', e => addLog(e.detail.text, e.detail.kind));
+link.addEventListener('state', e => {
+  $('state').textContent = e.detail.title; $('state').dataset.kind = e.detail.kind; $('detail').textContent = e.detail.detail;
+  $('connect').disabled = link.wanted; $('disconnect').disabled = !link.wanted;
+});
+link.addEventListener('info', e => { for (const [k, v] of Object.entries(e.detail)) if (v) $(k).textContent = v; });
+link.addEventListener('battery', e => { $('battery').textContent = `${e.detail.level}%${e.detail.charging ? ', charging' : ''}`; });
+link.addEventListener('lock', e => {
+  $('lock').textContent = e.detail ? 'No, locked by their firmware' : 'Yes';
+  if (e.detail) $('detail').textContent = 'Locked. Open HeyCyan until it connects, close it fully, then connect here again without restarting the glasses.';
+});
+
+$('connect').onclick = async () => {
+  $('connect').disabled = true;
+  for (const k of ['battery', 'protocol', 'lock', 'btFw', 'btHw', 'wifiFw', 'wifiHw', 'model', 'media']) $(k).textContent = '–';
+  try { await link.choose(); }
+  catch (e) {
+    addLog(e.name === 'NotFoundError' ? 'No glasses chosen.' : `Could not start: ${e.message}`, 'error');
+    $('connect').disabled = link.wanted;
+  }
+};
+$('disconnect').onclick = () => link.stop();
+
+for (const g of ['Tap', 'Double tap', 'Press and hold', 'Swipe forward', 'Swipe back', 'Camera button', 'AI button']) {
+  const b = document.createElement('button');
+  b.textContent = g;
+  b.onclick = () => addLog(`===== NOW: ${g} =====`, 'mark');
+  $('gestures').append(b);
+}
+
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copied'; }
+  catch { getSelection().selectAllChildren($('log')); $('copy').textContent = 'Selected: press Ctrl+C'; }
+  setTimeout(() => { $('copy').textContent = 'Copy log'; }, 2500);
+};
+$('clear').onclick = () => { lines.length = 0; $('log').replaceChildren(); };
+
+// Browsers pass media controls only to a page that is playing sound, hence the faint track.
+function quietTrack() {
+  const rate = 8000, n = rate * 10, v = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, i & 32 ? 2 : -2, true);
+  const a = new Audio(URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' })));
+  a.loop = true;
+  return a;
+}
+let track = null;
+const MEDIA_ACTIONS = ['play', 'pause', 'stop', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'];
+$('mediaKeys').onclick = async () => {
+  const on = $('mediaKeys').getAttribute('aria-pressed') !== 'true';
+  track = track || quietTrack();
+  try {
+    if (on) await track.play(); else track.pause();
+    for (const action of MEDIA_ACTIONS) navigator.mediaSession.setActionHandler(action, !on ? null : () => {
+      addLog(`← MEDIA CONTROL ${action} (from the glasses, or this computer's keyboard)`, 'event');
+      // Follow play and pause so the glasses alternate as they would with music.
+      if (action === 'pause' || action === 'stop') track.pause(); else track.play().catch(() => {});
+    });
+    if (on) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Glasses Link touch test' });
+    $('mediaKeys').setAttribute('aria-pressed', on);
+    $('mediaKeys').textContent = on ? 'Stop listening for media controls' : 'Listen for media controls';
+    addLog(on ? 'Listening for media controls.' : 'Stopped listening for media controls.');
+  } catch (e) { addLog(`Media controls unavailable: ${e.message}`, 'error'); }
+};
+
+setInterval(() => {
+  const s = t => { const n = Math.max(0, Math.floor((Date.now() - t) / 1000)); return n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`; };
+  $('uptime').textContent = link.connectedAt ? s(link.connectedAt) : '–';
+  $('lastData').textContent = link.lastData ? `${s(link.lastData)} ago` : '–';
+  $('drops').textContent = link.drops;
+}, 500);
+
+if (!navigator.bluetooth) {
+  $('connect').disabled = true;
+  $('state').textContent = 'This browser cannot use Bluetooth';
+  $('state').dataset.kind = 'bad';
+  $('detail').textContent = 'Open this page in Chrome or Edge on Windows, Mac or Android. iPhone browsers do not support it.';
+} else navigator.bluetooth.getAvailability().then(ok => {
+  if (!ok) $('detail').textContent = 'Bluetooth looks switched off or missing. Turn it on, then press Connect.';
+}).catch(() => {});
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="8"><!-- raise this with every change: apps only take a higher number -->
+<meta name="version" content="9"><!-- raise this with every change: apps only take a higher number -->
 <title>Glasses Link</title>
 <style id="app-style">
   :root {
@@ -64,7 +64,7 @@
 <body>
 <main>
   <h1>Glasses Link <span id="version" class="hint"></span></h1>
-  <p class="hint">Connects to the glasses, stays connected and shows what they send. It never changes their settings, and only takes a photo when you press the button.</p>
+  <p class="hint">Connects to the glasses, stays connected and shows what they send. It never changes their settings, and only takes a photo when you ask for one.</p>
   <p class="hint" id="updates" role="status"></p>
 
   <section>
@@ -102,7 +102,7 @@
     <div class="top">
       <div>
         <h2>Photo</h2>
-        <p id="photoNote" class="hint" role="status">Tells the glasses to take a small photo and brings it back over Bluetooth. Takes about 5 to 10 seconds.</p>
+        <p id="photoNote" class="hint" role="status">Press the left button on the glasses twice, or press Take a photo here. The picture comes back over Bluetooth in about 5 to 10 seconds.</p>
       </div>
       <button id="photo" disabled>Take a photo</button>
     </div>
@@ -592,7 +592,8 @@ Core.mount(() => {
   const $ = id => document.getElementById(id);
 
   /* Talking to the glasses: one request at a time, each matched to its reply. */
-  let test = null, reading = {}, musicVolume = null, photoCount = null, micAt = 0, micPackets = 0;
+  let test = null, reading = {}, musicVolume = null, counts = null, micAt = 0, micPackets = 0;
+  let voiceAt = 0, chipAt = 0;
   const unsupported = new Set();
   let frames = new Protocol.Reassembler(), waiting = null, queue = Promise.resolve();
 
@@ -617,7 +618,7 @@ Core.mount(() => {
   // First readings, then a regular check that the glasses are really still there.
   async function watch() {
     const id = link.session, current = () => live() && link.up && id === link.session;
-    frames = new Protocol.Reassembler(); unsupported.clear(); musicVolume = photoCount = null; micPackets = 0;
+    frames = new Protocol.Reassembler(); unsupported.clear(); musicVolume = counts = null; micPackets = 0;
     $('protocol').textContent = link.tx ? 'Yes, HeyCyan' : 'Not found';
     for (const [uuid, key] of [[0x2a24, 'model'], [0x2a26, 'btFw'], [0x2a27, 'btHw']]) {
       try {
@@ -666,7 +667,10 @@ Core.mount(() => {
     }
     if (f.op === 0x73) link.log(`← EVENT ${Protocol.eventName(p)}: ${Protocol.describe(f)}`, 'event');
     else if (!(f.op === 0xfd && photoBusy)) link.log(`← ${Protocol.describe(f)}`);
-    if (f.op === 0x73 && (p[0] === 2 || p[0] === 1) && photoTaken) photoTaken();   // some firmware only reports the new count
+    if (f.op === 0x73 && p[0] === 2) {            // a picture is waiting to be collected; it is not added to the stored photos
+      if (photoTaken) photoTaken();
+      else if (!photoBusy) { used('Left button twice (picture for the app)'); bringPhoto(false); }
+    }
     if (f.crcOk) {
       if (f.op === 0x42) showBattery(Protocol.parseBattery(p));
       if (f.op === 0x73 && p[0] === 5) showBattery(Protocol.parseBattery(p.slice(1)));
@@ -680,26 +684,36 @@ Core.mount(() => {
           if (f.op === 0x51) Object.assign(reading, v);
         }
       }
-      if (f.op === 0x73 && p[0] === 0x03 && p[1] === 1) used('Left button, or the wake word');
-      if (f.op === 0x73 && p[0] === 0x01 && p.length > 2) {   // photo count, sent after each photo and on connecting
-        const n = p[1] + p[2] * 256;
-        if (photoCount !== null && n > photoCount && !photoBusy) used('Right button (photo)');
-        photoCount = n;
+      if (f.op === 0x73 && p[0] === 0x03 && p[1] === 1) { voiceAt = Date.now(); used('Left button, or "Hey Cyan"'); }
+      if (f.op === 0x73 && p[0] === 0x0b) {        // comes every 3 seconds while recording video or sound
+        if (Date.now() - chipAt > 6000) used('Recording started (right button twice, or left button held)');
+        chipAt = Date.now();
+      }
+      if (f.op === 0x73 && p[0] === 0x01 && p.length > 6) {   // stored files, sent after each new one and on connecting
+        const now = { photos: p[1] + p[2] * 256, videos: p[3] + p[4] * 256, audio: p[5] + p[6] * 256 };
+        if (counts) {
+          if (now.photos > counts.photos) used('Right button (photo saved)');
+          if (now.videos > counts.videos) used('Right button (video stopped and saved)');
+          if (now.audio > counts.audio) used('Left button (sound recording stopped and saved)');
+        }
+        counts = now;
+        $('media').textContent = stored(now);
       }
       if (f.op === 0x41) {
         const m = Protocol.parseMedia(p);
-        if (m) { Object.assign(reading, m); photoCount = m.photos; }
+        if (m) { Object.assign(reading, m); counts = m; }
         if (Protocol.isLocked(f)) {
           $('lock').textContent = 'No, locked by their firmware';
           $('detail').textContent = 'Locked. Open HeyCyan until it connects, close it fully, then connect here again without restarting the glasses.';
         } else if (m) {
           $('lock').textContent = 'Yes';
-          $('media').textContent = `${m.photos} photos, ${m.videos} videos, ${m.audio} recordings`;
+          $('media').textContent = stored(m);
         }
       }
     }
     if (waiting && waiting.op === f.op && waiting.accept(f)) waiting.yes(f);
   }
+  const stored = c => `${c.photos} photos, ${c.videos} videos, ${c.audio} recordings`;
   // Works out which control was used, from what each one was seen to send.
   function used(name) {
     if (live()) $('lastControl').textContent = `${name}, ${new Date().toLocaleTimeString('en-GB')}`;
@@ -725,14 +739,15 @@ Core.mount(() => {
   const WAIT = Object.assign({ taken: 12000, settle: 250, block: 2000 }, window.GLASSES_LINK_PHOTO);
   let photoBusy = false, photoTaken = null;
 
-  async function takePhoto(note) {
-    const id = link.session;
+  async function takePhoto(note, id) {
     note('Asking the glasses…');
     const taken = new Promise(yes => { photoTaken = yes; });
     // Some firmware sends no usable reply, so only a clear "locked" ends it here.
     const reply = await exchange('take a photo', Protocol.PHOTO, id, { wait: 4000 }).catch(e => { if (e.message !== 'no reply') throw e; });
     if (reply && Protocol.isLocked(reply)) throw new Error('the glasses are locked. Open HeyCyan until it connects, close it fully, then try again');
     await within(taken, WAIT.taken, 'the glasses did not report taking a photo');
+  }
+  async function collectPhoto(note, id) {
     await sleep(WAIT.settle);
 
     const pieces = [];
@@ -754,12 +769,16 @@ Core.mount(() => {
     if (all[0] !== 0xff || all[1] !== 0xd8) throw new Error('what arrived was not a picture');
     return all;
   }
-  $('photo').onclick = async () => {
+  $('photo').onclick = () => bringPhoto(true);
+  // "ask" is false when the picture was taken with the button on the glasses, so it only needs collecting.
+  async function bringPhoto(ask) {
     if (photoBusy || test) return;
-    photoBusy = true; showState();
+    const id = link.session;
+    photoBusy = true; showState(); showGuide();
     const note = t => { if (live()) $('photoNote').textContent = t; }, began = Date.now();
     try {
-      const bytes = await takePhoto(note);
+      if (ask) await takePhoto(note, id); else note('Picture taken on the glasses. Receiving…');
+      const bytes = await collectPhoto(note, id);
       if (!live()) return;
       if ($('picture').src) URL.revokeObjectURL($('picture').src);
       $('picture').src = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
@@ -771,8 +790,8 @@ Core.mount(() => {
     } catch (e) {
       note(`No photo: ${e.message}.`);
       link.log(`RESULT photo: failed, ${e.message}`, 'error');
-    } finally { photoBusy = false; photoTaken = null; if (live()) showState(); }
-  };
+    } finally { photoBusy = false; photoTaken = null; if (live()) { showState(); showGuide(); } }
+  }
 
   /* Status and connection buttons */
   function showState() {
@@ -858,8 +877,8 @@ Core.mount(() => {
     'Left: hold': 'Hold the left button for 2 seconds, then let go. No longer than 3. It may start a sound recording.',
     'Left: press to finish': 'Press the left button once. If sound was recording, this should stop and save it.',
     'Say "Hey Cyan"': 'Say "Hey Cyan" out loud, without touching the glasses.',
-    'Glasses off and on': 'Take the glasses off, wait 2 seconds, then put them back on.',
-    'Bottom switch': 'Slide the switch underneath once. If the glasses turn off, slide it back when the test ends.',
+    'Glasses off and on': 'Take the glasses off your face, wait 2 seconds, then put them back on. Leave the power switch alone.',
+    'Bottom switch': 'Slide the power switch underneath once. When the test ends, slide it back.',
   };
   const LISTEN_MS = window.GLASSES_LINK_LISTEN || 7000;                 // a photo took about six seconds to be reported
   let results = {}, saw = {};
@@ -868,7 +887,7 @@ Core.mount(() => {
 
   /* Walkthrough: one control at a time, with what the owner noticed saved next to what the app detected. */
   const guide = { open: sessionStorage.getItem('guideOpen') === '1', at: Math.min(Number(localStorage.getItem('guideAt')) || 0, CONTROLS.length), asking: false };
-  const SAW = ['Nothing', 'Beep or click', 'Voice spoke', 'Light came on', 'Volume changed', 'Turned off or on'];
+  const SAW = ['Nothing', 'Beep or click', 'Voice spoke', 'Light came on', 'Light went off', 'Volume changed', 'Turned off or on'];
 
   function guideSays(state, text) {
     $('guideNow').textContent = state === 'now' ? 'NOW: do it' : state === 'found' ? `Detected: ${text}` : text;
@@ -984,7 +1003,7 @@ Core.mount(() => {
   }
   on('signal', e => {
     signal(e.detail);
-    if (/media control: (play|pause)/.test(e.detail) && Date.now() - micAt > 1000) used('Double tap');
+    if (/media control: (play|pause)/.test(e.detail) && Date.now() - Math.max(micAt, voiceAt) > 1000) used('Double tap');
     if (/nexttrack/.test(e.detail)) used('Triple tap');
   });
   for (const name of CONTROLS) {

@@ -131,6 +131,10 @@ function simulate(opts) {
     await sim(() => link.emit('signal', 'media control: pause')); await until('lastControl', /Double tap/);
     await sim(() => link.emit('signal', 'media control: nexttrack')); await until('lastControl', /Triple tap/);
     await sim(() => window.sim.send(0x73, [1, 6, 0, 0, 0, 1, 0, 1])); await until('lastControl', /Right button/);
+    await sim(() => window.sim.send(0x73, [0x0b, 0x24])); await until('lastControl', /Recording started/);
+    await sim(() => window.sim.send(0x73, [1, 6, 0, 1, 0, 1, 0, 1])); await until('lastControl', /video stopped/);
+    await sim(() => window.sim.send(0x73, [1, 6, 0, 1, 0, 2, 0, 1])); await until('lastControl', /sound recording stopped/); await until('media', /^6 photos, 1 videos, 2 recordings$/);
+    await sim(() => { window.sim.send(0x73, [3, 1]); link.emit('signal', 'media control: pause'); }); await until('lastControl', /Left button, or/);
     await sim(() => { window.sim.send(0x73, [3, 1]); for (let i = 0; i < 30; i++) window.sim.send(0x59, Array(40).fill(1)); link.emit('signal', 'media control: pause'); });
     await until('lastControl', /Left button/); await until('log', /microphone audio started[^]*ended after 30 packets/);
   });
@@ -237,6 +241,13 @@ function simulate(opts) {
     assert.equal(await sim(() => Protocol.hex(window.sim.writes.find(w => w[1] === 0x41 && w[7] === 1).slice(6))), '02 01 06 01 01');
     await until('state', /^Connected$/); assert.equal(await page.isDisabled('#photo'), false);
     await page.click('#copyResults'); await until('copyResults', /Copied|Selected/);
+  });
+  await test('collects a picture taken with the button on the glasses', {}, async ({ page, until, sim }) => {
+    await page.click('#connect'); await until('media', /photos/); await page.waitForTimeout(80);
+    await sim(async () => { window.sim.picture = await window.sim.jpeg(); window.sim.send(0x73, [2, 0, 8, 2, 0]); });
+    await until('lastControl', /Left button twice/); await until('photoNote', /Photo received: 320 × 240/);
+    assert.equal(await sim(() => window.sim.writes.some(w => w[1] === 0x41 && w[7] === 1)), false, 'does not ask for another photo');
+    assert.equal(await page.isVisible('#picture'), true); await until('state', /^Connected$/); assert.equal(await page.isDisabled('#photo'), false);
   });
   for (const [name, opts, why] of [['locked glasses', { locked: true }, /No photo: the glasses are locked/], ['no photo taken', { noPhoto: true }, /did not report taking/], ['picture that stops arriving', { stall: true }, /stopped arriving at part 5/]])
     await test(`photo failure is explained: ${name}`, opts, async ({ page, until }) => {

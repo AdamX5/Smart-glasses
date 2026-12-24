@@ -1,6 +1,6 @@
 # What we know about the glasses
 
-From the first log of the owner's own pair, 25 December 2026 (their local time). Nilox NXSGGLASSESAI.
+From two logs of the owner's own pair, 25 December 2026 (their local time). Nilox NXSGGLASSESAI.
 
 | Item | Value |
 |---|---|
@@ -10,16 +10,30 @@ From the first log of the owner's own pair, 25 December 2026 (their local time).
 | Protocol | HeyCyan (`DE5BF728`), not locked |
 | Other services | `FEE1`, `6E40FFF0`, `3802`, `AE3A`, `AE30`, `180A` |
 
-| Control | What arrives | Certainty |
+| Control | What it does | What arrives |
 |---|---|---|
-| Tap | Nothing | Tried three times |
-| Double tap | Media play/pause | Seen |
-| Triple tap | Media next track | Seen |
-| Press and hold | Nothing | Tried twice |
-| Swipe forward / back | Event `73 12` with the new volume | Seen. Nothing arrives when the volume is already at its limit |
-| Left button | Event `73 03 01`, then live microphone audio (`59`) | Seen |
-| Right button | Photo count rises, event `73 01` | Inferred: it arrived just after the test ended |
-| Bottom switch | Connection drops, back about 20 s later | Probably power |
+| Tap | Nothing | Nothing |
+| Double tap | Play/pause, beep | Media play or pause |
+| Triple tap | Next track | Media next track |
+| Hold the touch panel | Beep, purpose unknown | Nothing |
+| Swipe back / forward | Volume down / up, beep | `73 12` with the new volume. Nothing at the limit |
+| Right button | Saves a photo | `73 01` with the new file counts |
+| Right button twice | Starts a video, light on | Media pause, then `73 0b` (chip temperature) every 3 s |
+| Right button, while recording | Stops and saves it, light off | `73 01`, video count up |
+| Hold the right button, 2 s | Nothing | Nothing |
+| Left button, or "Hey Cyan" | Voice assistant | `73 03 01`, about 5 s of microphone audio (`59`), then `73 0a 01`. The two look the same |
+| Left button twice | Takes a picture for the app | `73 02 00 08 02 00`. The stored photo count stays the same |
+| Hold the left button, 2 s | Starts a sound recording, light on | `73 0b` every 3 s |
+| Left button, while recording | Stops and saves it, light off | `73 01`, sound count up |
+| Bottom switch | Power | Connection drops |
+
+The light going off is the owner's correction: the app only offered "Light came on" at the time.
+
+Not settled: the connection also dropped in the "Glasses off and on" step. Either the glasses sense being taken
+off, or they were switched off at the power switch.
+
+File counts in `73 01`: photos, videos, sounds, two bytes each. Microphone audio: about 50 packets a second of 40
+bytes, 239 packets each time.
 
 Volume scales: music 0 to 16, calls 0 to 15, system 0 to 16.
 

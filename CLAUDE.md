@@ -13,5 +13,6 @@ the testing tool for now. The chips are unknown, and other HeyCyan models' detai
   glasses sent. The app reloads by itself when the page is saved.
 - Tests: `node test/glasses-link.test.js`, and `npm test` in `desktop/`.
 
-Rules: use British English. Send only read requests unless the owner agrees to more. Never send firmware update,
+Rules: use British English. Send only read requests unless the owner agrees to more (agreed so far: taking a
+photo when they press the button). Never send firmware update,
 reset or authorisation commands. Do not copy code from OpenGlasses or HeyCyan.

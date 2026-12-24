@@ -39,8 +39,8 @@ browsers and in-app previews will not work.
 
 ### What it sends
 
-Five read requests: version, battery, supported features, media counts and volume. It has no commands for changing
-settings, resetting, updating firmware or unlocking the glasses.
+Five read requests: version, battery, supported features, media counts and volume. **Take a photo** sends one command, only when
+you press it. There are no commands for changing settings, resetting, updating firmware or unlocking the glasses.
 
 ### Known limits
 

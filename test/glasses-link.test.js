@@ -37,6 +37,26 @@ function simulate(opts) {
       if (b[1] === 0x51 && !opts.noVolume) sim.send(0x51, [2, 1, 0, 16, sim.volume, 2, 0, 15, 9, 3, 0, 15, 8, 1]);
     }, 2);
   };
+  // A real JPEG, served in blocks the way the protocol reference describes.
+  sim.jpeg = async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const g = c.getContext('2d'); for (let i = 0; i < 400; i++) { g.fillStyle = `hsl(${i * 37},80%,50%)`; g.fillRect(i * 13 % 320, i * 29 % 240, 20, 20); } return new Uint8Array(await (await new Promise(y => c.toBlob(y, 'image/jpeg', .9))).arrayBuffer()); };
+  const camera = write.writeValueWithoutResponse;
+  write.writeValueWithoutResponse = async raw => {
+    const b = [...raw];
+    if (b[1] === 0x41 && b[7] === 1) {
+      sim.writes.push(b);
+      if (opts.locked) return sim.send(0x41, [3]);
+      sim.picture = await sim.jpeg(); sim.send(0x41, [2, 1, 6, 0xff, 0xff]);
+      if (!opts.noPhoto) setTimeout(() => sim.send(0x73, [2, 0, 1, 1, 0]), 10);
+    } else if (b[1] === 0xfd) {
+      const i = b[7] + b[8] * 256, n = Math.ceil(sim.picture.length / 1013);
+      sim.asked = (sim.asked || 0) + 1;
+      if (i === 2 && !sim.lost) { sim.lost = true; return; }                                  // lose one block once
+      if (i === 1) sim.send(0xfd, [1, n & 255, n >> 8, 0, 0, ...sim.picture.slice(0, 1013)]);  // and repeat an old one
+      if (opts.stall && i > 3) return;
+      sim.send(0xfd, [1, n & 255, n >> 8, i & 255, i >> 8, ...sim.picture.slice(i * 1013, i * 1013 + 1013)]);
+    } else return camera(raw);
+  };
+  window.GLASSES_LINK_PHOTO = { taken: 300, settle: 5, block: 80 };
   const svc = (uuid, chars) => ({ uuid, getCharacteristics: async () => chars });
   const services = [
     svc(base('180a'), [mk(base('2a26'), { read: true }, 'SIM_1.00.01'), mk(base('2a25'), { read: true }, 'SECRET-SERIAL')]),
@@ -92,6 +112,27 @@ function simulate(opts) {
     assert.deepEqual(r.bytewise, [0x73]); assert.deepEqual(r.payload, [0xbc, 1, 0xbc, 2]);
     assert.deepEqual(r.joined, [0x73, 0x42]); assert.deepEqual(r.noise, ['x', 0x42]);
     assert.deepEqual(r.stale, ['x', 0x42]); assert.equal(r.big.at(-1), 0x42);
+  });
+  await test('reads frames captured from the real glasses', {}, async ({ page }) => {
+    const r = await page.evaluate(() => {
+      const b = t => Uint8Array.from(t.split(' '), x => parseInt(x, 16));
+      return { version: Protocol.parseVersion(b('00 12 00 0b 00 1a 00 0f 00 41 30 32 5f 31 2e 30 30 2e 30 31 5f 32 35 31 32 32 36 41 30 32 4e 49 4c 5f 56 31 2e 30 57 49 46 49 41 30 32 5f 31 2e 30 30 2e 31 38 5f 32 35 30 38 31 32 31 32 30 33 57 49 46 49 41 30 32 4e 49 4c 5f 56 31 2e 30')),
+        media: Protocol.parseMedia(b('02 04 03 00 00 00 01 00 01 00 00')), battery: Protocol.parseBattery(b('56 00')),
+        reply: Protocol.parseVolume(b('01 01 00 10 10 02 00 0f 0f 03 00 10 0a 01 00 00 00 00 00 00'))['music volume'],
+        event: Protocol.parseVolume(b('12 01 00 10 0f 02 00 0f 0f 03 00 10 0a 01'))['music volume'] };
+    });
+    assert.deepEqual(r, { version: { btFw: 'A02_1.00.01_251226', btHw: 'A02NIL_V1.0', wifiFw: 'WIFIA02_1.00.18_2508121203', wifiHw: 'WIFIA02NIL_V1.0' },
+      media: { photos: 3, videos: 0, audio: 1 }, battery: { level: 86, charging: false }, reply: 16, event: 15 });
+  });
+  await test('names each control as it is used', {}, async ({ page, until, sim }) => {
+    await page.click('#connect'); await until('media', /photos/); await page.waitForTimeout(80);
+    const vol = v => page.evaluate(x => sim.send(0x73, [0x12, 1, 0, 16, x, 2, 0, 15, 15, 3, 0, 16, 10, 1]), v);
+    await vol(8); await until('lastControl', /Swipe forward/); await vol(7); await until('lastControl', /Swipe back/);
+    await sim(() => link.emit('signal', 'media control: pause')); await until('lastControl', /Double tap/);
+    await sim(() => link.emit('signal', 'media control: nexttrack')); await until('lastControl', /Triple tap/);
+    await sim(() => window.sim.send(0x73, [1, 6, 0, 0, 0, 1, 0, 1])); await until('lastControl', /Right button/);
+    await sim(() => { window.sim.send(0x73, [3, 1]); for (let i = 0; i < 30; i++) window.sim.send(0x59, Array(40).fill(1)); link.emit('signal', 'media control: pause'); });
+    await until('lastControl', /Left button/); await until('log', /microphone audio started[^]*ended after 30 packets/);
   });
   await test('short replies are rejected, not guessed', {}, async ({ page }) => {
     assert.deepEqual(await page.evaluate(() => [Protocol.parseBattery([]), Protocol.parseVersion([0, 9, 0, 0, 0, 0, 0, 0, 0]), Protocol.parseMedia([2, 4, 1])]), [null, null, null]);
@@ -180,11 +221,31 @@ function simulate(opts) {
     await run('Swipe forward', () => { window.sim.volume = 8; }, 'music volume 7 → 8');
     await run('Swipe back', () => window.sim.send(0x73, [5, 50, 0]), 'nothing detected');
     await run('Bottom switch', () => window.sim.drop(), 'connection dropped');
-    await until('state', /^Connected$/);
-    assert.equal(await text('tested'), '4 of 9 tested'); assert.equal(await page.getAttribute('#mediaKeys', 'aria-pressed'), 'true');
+    await until('state', /^Connected$/); await until('media', /photos/);
+    await run('Triple tap', () => { window.sim.volume = 3; }, 'music volume 8 → 3');   // readings still work after a drop
+    assert.equal(await text('tested'), '5 of 9 tested'); assert.equal(await page.getAttribute('#mediaKeys', 'aria-pressed'), 'true');
     const copied = await page.evaluate(async () => { let t; navigator.clipboard.writeText = async x => { t = x; }; await document.getElementById('copy').onclick(); return t; });
     assert.match(copied, /^Glasses Link version \d+\nConnected\n[^]*Swipe forward: music volume 7 → 8\nSwipe back: nothing detected/);
-    await page.reload(); assert.equal(await text('tested'), '4 of 9 tested'); assert.match(await box(page, 'Left button'), /photo taken/);
+    await page.reload(); assert.equal(await text('tested'), '5 of 9 tested'); assert.match(await box(page, 'Left button'), /photo taken/);
+  });
+  await test('takes a photo and shows it, surviving a lost and a repeated block', {}, async ({ page, text, until, sim }) => {
+    assert.equal(await page.isDisabled('#photo'), true);
+    await page.click('#connect'); await until('media', /photos/);
+    await page.click('#photo'); await until('photoNote', /Photo received: 320 × 240, \d+ KB/);
+    assert.equal(await sim(async () => { const a = new Uint8Array(await new Promise(y => { const x = new XMLHttpRequest(); x.open('GET', document.getElementById('picture').src); x.responseType = 'arraybuffer'; x.onload = () => y(x.response); x.send(); })); return a.length === window.sim.picture.length && a.every((v, i) => v === window.sim.picture[i]); }), true);
+    assert.equal(await page.isVisible('#picture'), true); assert.match(await text('log'), /RESULT photo: received/);
+    assert.equal(await sim(() => Protocol.hex(window.sim.writes.find(w => w[1] === 0x41 && w[7] === 1).slice(6))), '02 01 06 01 01');
+    await until('state', /^Connected$/); assert.equal(await page.isDisabled('#photo'), false);
+    await page.click('#copyResults'); await until('copyResults', /Copied|Selected/);
+  });
+  for (const [name, opts, why] of [['locked glasses', { locked: true }, /No photo: the glasses are locked/], ['no photo taken', { noPhoto: true }, /did not report taking/], ['picture that stops arriving', { stall: true }, /stopped arriving at part 5/]])
+    await test(`photo failure is explained: ${name}`, opts, async ({ page, until }) => {
+      await page.click('#connect'); await until('lock', /Yes|No/); await page.waitForTimeout(60);
+      await page.click('#photo'); await until('photoNote', why); assert.equal(await page.isDisabled('#photo'), false);
+    });
+  await test('photo failure is explained: glasses drop out', { stall: true }, async ({ page, until, sim }) => {
+    await page.click('#connect'); await until('media', /photos/); await page.click('#photo'); await until('photoNote', /Receiving/);
+    await sim(() => window.sim.drop()); await until('photoNote', /No photo: disconnected/); await until('state', /^Connected$/);
   });
   await test('a reading the glasses do not support is skipped, not repeated', { noVolume: true }, async ({ page, until, sim }) => {
     await quick(page); await page.click('#connect'); await until('media', /photos/);

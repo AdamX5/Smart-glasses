@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="6"><!-- raise this with every change: apps only take a higher number -->
+<meta name="version" content="7"><!-- raise this with every change: apps only take a higher number -->
 <title>Glasses Link</title>
 <style id="app-style">
   :root {
@@ -36,6 +36,8 @@
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 20px; margin: 0; }
   dt { color: var(--muted); font-size: .85rem; }
   dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #picture { display: block; max-width: 100%; margin-top: 16px; border-radius: 8px; }
+  #picture[hidden] { display: none; }
   #gestures { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin: 12px 0; }
   #gestures button { text-align: left; }
   #gestures span { display: block; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
@@ -53,7 +55,7 @@
 <body>
 <main>
   <h1>Glasses Link <span id="version" class="hint"></span></h1>
-  <p class="hint">Connects to the glasses, stays connected and shows what they send. It only asks for readings and never changes their settings.</p>
+  <p class="hint">Connects to the glasses, stays connected and shows what they send. It never changes their settings, and only takes a photo when you press the button.</p>
   <p class="hint" id="updates" role="status"></p>
 
   <section>
@@ -76,6 +78,7 @@
       <div><dt>Last data received</dt><dd id="lastData">–</dd></div>
       <div><dt>Battery</dt><dd id="battery">–</dd></div>
       <div><dt>Known protocol</dt><dd id="protocol">–</dd></div>
+      <div><dt>Last control used</dt><dd id="lastControl">–</dd></div>
       <div><dt>Accepts commands</dt><dd id="lock">–</dd></div>
       <div><dt>Bluetooth firmware</dt><dd id="btFw">–</dd></div>
       <div><dt>Bluetooth hardware</dt><dd id="btHw">–</dd></div>
@@ -87,11 +90,25 @@
   </section>
 
   <section>
+    <div class="top">
+      <div>
+        <h2>Photo</h2>
+        <p id="photoNote" class="hint" role="status">Tells the glasses to take a small photo and brings it back over Bluetooth. Takes about 5 to 10 seconds.</p>
+      </div>
+      <button id="photo" disabled>Take a photo</button>
+    </div>
+    <img id="picture" alt="Latest photo from the glasses" hidden>
+  </section>
+
+  <section>
     <h2>Controls <span id="tested" class="hint"></span></h2>
     <p class="hint">Press a control here and wait for <strong>Now</strong>, then use it on the glasses. The app compares the photo count and volume before and after, and listens for anything the glasses send.</p>
     <div id="gestures"></div>
     <p class="hint" style="margin-bottom:8px">Some gestures may arrive as media controls. To catch those, set the glasses as this computer's sound output and pause other music. Each test turns this on for you and plays a near-silent track.</p>
-    <button id="mediaKeys" aria-pressed="false">Listen for media controls</button>
+    <div class="row">
+      <button id="copyResults" class="primary">Copy results for Claude</button>
+      <button id="mediaKeys" aria-pressed="false">Listen for media controls</button>
+    </div>
   </section>
 
   <section>
@@ -431,7 +448,7 @@ window.Protocol = (() => {
     return Uint8Array.of(0xbc, op, n & 255, n >> 8, crc & 255, crc >> 8, ...payload);
   }
 
-  // The only requests this app can send. All are reads. Firmware update, reset,
+  // The requests this app sends by itself. All are reads. Firmware update, reset,
   // restart and authorisation commands are deliberately absent.
   const REQUESTS = Object.freeze({
     version:  Object.freeze({ op: 0x43, payload: Object.freeze([0, 0]) }),
@@ -440,6 +457,13 @@ window.Protocol = (() => {
     media:    Object.freeze({ op: 0x41, payload: Object.freeze([2, 4]) }),
     volume:   Object.freeze({ op: 0x51, payload: Object.freeze([1]) }),
   });
+
+  // The only action this app can ask for, and only when the owner presses the button. Smallest picture size.
+  const PHOTO = Object.freeze({ op: 0x41, payload: Object.freeze([2, 1, 6, 1, 1]) });
+  const photoBlock = i => ({ op: 0xfd, payload: [1, i & 255, i >> 8] });
+  function parseBlock(p) {
+    return p.length < 5 ? null : { total: le16(p, 1), index: le16(p, 3), data: p.slice(5) };
+  }
 
   // Rebuilds frames split over several notifications. Once a frame is open it goes
   // by length alone, because 0xBC can also occur inside a frame.
@@ -504,6 +528,7 @@ window.Protocol = (() => {
     0x04: 'firmware update progress', 0x05: 'battery update', 0x07: 'firmware update result',
     0x08: 'Wi-Fi address', 0x09: 'Wi-Fi error', 0x0a: 'voice window ended',
     0x0b: 'Wi-Fi chip temperature', 0x0c: 'voice playback paused',
+    0x12: 'volume changed',                       // seen on A02NIL_V1.0; laid out like the volume reply
   };
   const eventName = p => EVENTS[p[0]] || 'UNKNOWN event (interesting)';
 
@@ -520,7 +545,7 @@ window.Protocol = (() => {
     return `${op} ${hex(p)}${f.crcOk ? '' : ' [checksum mismatch]'}`;
   }
 
-  return { crc16, encode, REQUESTS, Reassembler, parseBattery, parseVersion, parseMedia, parseVolume, isLocked, eventName, describe, hex };
+  return { crc16, encode, REQUESTS, PHOTO, photoBlock, parseBlock, Reassembler, parseBattery, parseVersion, parseMedia, parseVolume, isLocked, eventName, describe, hex };
 })();
 
 /* ---------- Everything below runs again for each new version ---------- */
@@ -531,30 +556,32 @@ Core.mount(() => {
   const $ = id => document.getElementById(id);
 
   /* Talking to the glasses: one request at a time, each matched to its reply. */
-  let reading = {}; const unsupported = new Set();
+  let test = null, reading = {}, musicVolume = null, photoCount = null, micAt = 0, micPackets = 0;
+  const unsupported = new Set();
   let frames = new Protocol.Reassembler(), waiting = null, queue = Promise.resolve();
 
-  function request(name, id) {
-    const { op, payload } = Protocol.REQUESTS[name];
+  // Resolves with the reply. "accept" picks the right one when several replies share an opcode.
+  function exchange(label, { op, payload }, id, { wait = TIMING.reply, accept = () => true, quiet = false } = {}) {
     const job = queue.then(async () => {
       if (!live() || id !== link.session) throw new Error('disconnected');
       const bytes = Protocol.encode(op, payload);
-      const reply = new Promise((yes, no) => { waiting = { op, yes, no }; });
+      const reply = new Promise((yes, no) => { waiting = { op, accept, yes, no }; });
       reply.catch(() => {});
       try {
-        link.log(`→ ${name}: ${Protocol.hex(bytes)}`);
-        await within(Promise.all([link.write(bytes), reply]), TIMING.reply, 'no reply');
-      } finally { waiting = null; }
-      await sleep(TIMING.gap);
+        if (!quiet) link.log(`→ ${label}: ${Protocol.hex(bytes)}`);
+        const [, f] = await within(Promise.all([link.write(bytes), reply]), wait, 'no reply');
+        return f;
+      } finally { waiting = null; if (!quiet) await sleep(TIMING.gap); }
     });
     queue = job.catch(() => {});
     return job;
   }
+  const request = (name, id) => exchange(name, Protocol.REQUESTS[name], id);
 
   // First readings, then a regular check that the glasses are really still there.
   async function watch() {
     const id = link.session, current = () => live() && link.up && id === link.session;
-    frames = new Protocol.Reassembler();
+    frames = new Protocol.Reassembler(); unsupported.clear(); musicVolume = photoCount = null; micPackets = 0;
     $('protocol').textContent = link.tx ? 'Yes, HeyCyan' : 'Not found';
     for (const [uuid, key] of [[0x2a24, 'model'], [0x2a26, 'btFw'], [0x2a27, 'btHw']]) {
       try {
@@ -564,14 +591,19 @@ Core.mount(() => {
         if (text) { $(key).textContent = text; link.log(`Device information, ${key}: ${text}`); }
       } catch (e) { if (current()) link.log(`Could not read ${key}: ${e.message}`, 'error'); }
     }
-    if (link.tx) for (const name of ['version', 'battery', 'features', 'media']) {
+    if (link.tx) for (const name of ['version', 'battery', 'features', 'media', 'volume']) {
       if (!current()) return;
-      await request(name, id).catch(e => { if (current()) link.log(`${name}: ${e.message}`, 'error'); });
+      await request(name, id).catch(e => {
+        if (!current()) return;
+        if (e.message === 'no reply') unsupported.add(name);   // do not wait for it again in every test
+        link.log(`${name}: ${e.message}`, 'error');
+      });
     }
     let misses = 0;
     while (current()) {
       await sleep(TIMING.check);
       if (!current()) return;
+      if (photoBusy) continue;                    // a picture is arriving, which proves the link is alive
       const asked = Date.now();
       try {
         if (link.tx) await request('battery', id); else await link.read(0x2a26);
@@ -590,17 +622,37 @@ Core.mount(() => {
     const p = f.payload;
     // Battery, temperature and progress reports arrive on their own, so they are not a response to a control.
     if (f.op === 0x73 && ![0x04, 0x05, 0x07, 0x0b].includes(p[0])) signal(`${Protocol.eventName(p)} (${Protocol.hex(p.slice(0, 1))})`);
-    if (f.op === 0x59) signal('microphone audio');
+    if (f.op === 0x59) {                          // about 50 a second, so the log only notes the start and end
+      signal('microphone audio');
+      if (!micPackets++) link.log('← microphone audio started (sound is not saved)');
+      micAt = Date.now();
+      return;
+    }
     if (f.op === 0x73) link.log(`← EVENT ${Protocol.eventName(p)}: ${Protocol.describe(f)}`, 'event');
-    else link.log(`← ${Protocol.describe(f)}`);
+    else if (!(f.op === 0xfd && photoBusy)) link.log(`← ${Protocol.describe(f)}`);
+    if (f.op === 0x73 && (p[0] === 2 || p[0] === 1) && photoTaken) photoTaken();   // some firmware only reports the new count
     if (f.crcOk) {
       if (f.op === 0x42) showBattery(Protocol.parseBattery(p));
       if (f.op === 0x73 && p[0] === 5) showBattery(Protocol.parseBattery(p.slice(1)));
       if (f.op === 0x43) for (const [k, v] of Object.entries(Protocol.parseVersion(p) || {})) if (v) $(k).textContent = v;
-      if (f.op === 0x51) Object.assign(reading, Protocol.parseVolume(p));
+      if (f.op === 0x51 || (f.op === 0x73 && p[0] === 0x12)) {
+        const v = Protocol.parseVolume(p);
+        if (v) {
+          const now = v['music volume'];
+          if (f.op === 0x73 && musicVolume !== null && now !== musicVolume) used(now > musicVolume ? 'Swipe forward' : 'Swipe back');
+          musicVolume = now;
+          if (f.op === 0x51) Object.assign(reading, v);
+        }
+      }
+      if (f.op === 0x73 && p[0] === 0x03 && p[1] === 1) used('Left button, or the wake word');
+      if (f.op === 0x73 && p[0] === 0x01 && p.length > 2) {   // photo count, sent after each photo and on connecting
+        const n = p[1] + p[2] * 256;
+        if (photoCount !== null && n > photoCount && !photoBusy) used('Right button (photo)');
+        photoCount = n;
+      }
       if (f.op === 0x41) {
         const m = Protocol.parseMedia(p);
-        if (m) Object.assign(reading, m);
+        if (m) { Object.assign(reading, m); photoCount = m.photos; }
         if (Protocol.isLocked(f)) {
           $('lock').textContent = 'No, locked by their firmware';
           $('detail').textContent = 'Locked. Open HeyCyan until it connects, close it fully, then connect here again without restarting the glasses.';
@@ -610,7 +662,16 @@ Core.mount(() => {
         }
       }
     }
-    if (waiting && waiting.op === f.op) waiting.yes();
+    if (waiting && waiting.op === f.op && waiting.accept(f)) waiting.yes(f);
+  }
+  // Works out which control was used, from what each one was seen to send.
+  function used(name) {
+    if (live()) $('lastControl').textContent = `${name}, ${new Date().toLocaleTimeString('en-GB')}`;
+  }
+  function micEnded() {
+    if (!micPackets) return;
+    link.log(`← microphone audio ended after ${micPackets} packets`);
+    micPackets = 0;
   }
   function showBattery(b) { if (b) $('battery').textContent = `${b.level}%${b.charging ? ', charging' : ''}`; }
 
@@ -624,13 +685,68 @@ Core.mount(() => {
   on('up', watch);
   on('down', () => { if (waiting) waiting.no(new Error('disconnected')); });
 
+  /* Photo: ask, wait until the glasses say it is taken, then fetch it block by block. */
+  const WAIT = Object.assign({ taken: 12000, settle: 250, block: 2000 }, window.GLASSES_LINK_PHOTO);
+  let photoBusy = false, photoTaken = null;
+
+  async function takePhoto(note) {
+    const id = link.session;
+    note('Asking the glasses…');
+    const taken = new Promise(yes => { photoTaken = yes; });
+    // Some firmware sends no usable reply, so only a clear "locked" ends it here.
+    const reply = await exchange('take a photo', Protocol.PHOTO, id, { wait: 4000 }).catch(e => { if (e.message !== 'no reply') throw e; });
+    if (reply && Protocol.isLocked(reply)) throw new Error('the glasses are locked. Open HeyCyan until it connects, close it fully, then try again');
+    await within(taken, WAIT.taken, 'the glasses did not report taking a photo');
+    await sleep(WAIT.settle);
+
+    const pieces = [];
+    let total = 1, size = 0;
+    for (let i = 0; i < total; i++) {
+      let block = null;
+      for (let attempt = 0; !block && attempt < 4; attempt++) {
+        const accept = f => { const b = Protocol.parseBlock(f.payload); return !!b && f.crcOk && (b.index === i || b.total === 0); };
+        const f = await exchange('picture', Protocol.photoBlock(i), id, { wait: WAIT.block, quiet: true, accept }).catch(e => { if (e.message !== 'no reply') throw e; });
+        block = f && Protocol.parseBlock(f.payload);
+      }
+      if (!block) throw new Error(`the picture stopped arriving at part ${i + 1} of ${total}`);
+      if (!block.total || !block.data.length || block.total > 400 || (i && block.total !== total)) throw new Error('the glasses ended the transfer early');
+      total = block.total; size += block.data.length; pieces.push(block.data);
+      note(`Receiving… ${Math.round((i + 1) / total * 100)}%`);
+    }
+    const all = new Uint8Array(size);
+    pieces.reduce((at, d) => { all.set(d, at); return at + d.length; }, 0);
+    if (all[0] !== 0xff || all[1] !== 0xd8) throw new Error('what arrived was not a picture');
+    return all;
+  }
+  $('photo').onclick = async () => {
+    if (photoBusy || test) return;
+    photoBusy = true; showState();
+    const note = t => { if (live()) $('photoNote').textContent = t; }, began = Date.now();
+    try {
+      const bytes = await takePhoto(note);
+      if (!live()) return;
+      if ($('picture').src) URL.revokeObjectURL($('picture').src);
+      $('picture').src = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+      await $('picture').decode().catch(() => { throw new Error('the picture arrived damaged'); });
+      $('picture').hidden = false;
+      const done = `${$('picture').naturalWidth} × ${$('picture').naturalHeight}, ${Math.ceil(bytes.length / 1024)} KB in ${((Date.now() - began) / 1000).toFixed(1)} s`;
+      note(`Photo received: ${done}`);
+      link.log(`RESULT photo: received, ${done}`, 'mark');
+    } catch (e) {
+      note(`No photo: ${e.message}.`);
+      link.log(`RESULT photo: failed, ${e.message}`, 'error');
+    } finally { photoBusy = false; photoTaken = null; if (live()) showState(); }
+  };
+
   /* Status and connection buttons */
   function showState() {
     const s = link.status;
     $('state').textContent = s.title; $('state').dataset.kind = s.kind; $('detail').textContent = s.detail;
     $('connect').disabled = link.wanted || !navigator.bluetooth; $('disconnect').disabled = !link.wanted;
+    $('photo').disabled = !link.up || !link.tx || photoBusy || !!test;
   }
   on('state', showState);
+  on('down', showState);
 
   // Browsers use NotFoundError both for a closed list and for Bluetooth being blocked, so read the message too.
   function explain(e) {
@@ -669,19 +785,25 @@ Core.mount(() => {
     return [`Glasses Link version ${Core.version}`, $('state').textContent, ...facts, '', ...tests, '', ''].join('\n');
   }
   on('log', e => addLine(e.detail));
-  $('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(summary() + link.lines.map(l => l.text).join('\n')); $('copy').textContent = 'Copied'; }
-    catch { getSelection().selectAllChildren($('log')); $('copy').textContent = 'Selected: press Ctrl+C'; }
-    setTimeout(() => { if (live()) $('copy').textContent = 'Copy log'; }, 2500);
-  };
+  async function copy(button, count) {
+    const label = button.textContent;
+    try {
+      await navigator.clipboard.writeText(summary() + link.lines.slice(-count).map(l => l.text).join('\n'));
+      button.textContent = 'Copied. Now press Ctrl+V in the chat';
+    } catch { getSelection().selectAllChildren($('log')); button.textContent = 'Selected. Press Ctrl+C'; }
+    button.disabled = true;
+    setTimeout(() => { button.textContent = label; button.disabled = false; }, 4000);
+  }
+  $('copy').onclick = () => copy($('copy'), 2000);
+  $('copyResults').onclick = () => copy($('copyResults'), 300);
   $('clear').onclick = () => { link.lines.length = 0; $('log').replaceChildren(); };
 
   /* Control test: anything the glasses send, and any change in their photo count or volume, is credited
      to the control being tested. Changing nothing is a result too. */
   const CONTROLS = ['Tap', 'Double tap', 'Triple tap', 'Press and hold', 'Swipe forward', 'Swipe back',
     'Left button', 'Right button', 'Bottom switch'];
-  const LISTEN_MS = window.GLASSES_LINK_LISTEN || 5000;
-  let results = {}, test = null;
+  const LISTEN_MS = window.GLASSES_LINK_LISTEN || 7000;                 // a photo took about six seconds to be reported
+  let results = {};
   try { results = JSON.parse(localStorage.getItem('results') || sessionStorage.getItem('results')) || {}; } catch { /* start afresh */ }
 
   function showControl(name, state, text) {
@@ -702,24 +824,28 @@ Core.mount(() => {
   async function takeReading() {
     reading = {};
     for (const name of ['media', 'volume']) {
-      if (!link.tx || unsupported.has(name)) continue;
+      if (!link.up || !link.tx || unsupported.has(name)) continue;
       const id = link.session;
       await request(name, id).catch(e => {
-        if (!live() || id !== link.session) return;
-        unsupported.add(name);                    // do not wait for it again in every test
+        if (!live() || !link.up || id !== link.session || e.message !== 'no reply') return;
+        unsupported.add(name);
         link.log(`The glasses did not answer the ${name} request, so tests will skip it.`, 'error');
       });
     }
     return { ...reading };
   }
   async function runTest(name) {
-    if (test) return;
+    if (test || photoBusy) return;
     if (!link.up) { showControl(name, 'none', 'Connect the glasses first'); return; }
     test = { name, found: new Set(), ready: false };
     const buttons = [...$('gestures').children];
     for (const b of buttons) b.disabled = true;
+    showState();
     showControl(name, 'listening', 'Getting ready, wait…');
     if (!mediaKeys.on) { await within(mediaKeys.set(true), 2000, 'no sound output').catch(e => link.log(`Media controls unavailable: ${e.message}`, 'error')); if (live()) showMedia(); }
+    // Let the voice assistant from an earlier control finish, or its sound is credited to this one.
+    for (let i = 0; live() && i < 40 && Date.now() - micAt < 1500; i++) { showControl(name, 'listening', 'Waiting for the microphone to stop…'); await sleep(500); }
+    if (!live()) return;
     const before = await takeReading();
     if (!live()) return;
     test.ready = true;
@@ -734,10 +860,15 @@ Core.mount(() => {
     test = null;
     localStorage.setItem('results', JSON.stringify(results));
     for (const b of buttons) b.disabled = false;
+    showState();
     showResult(name);
     link.log(`RESULT ${name}: ${results[name].join(', ') || 'nothing detected'}`, 'mark');
   }
-  on('signal', e => signal(e.detail));
+  on('signal', e => {
+    signal(e.detail);
+    if (/media control: (play|pause)/.test(e.detail) && Date.now() - micAt > 1000) used('Double tap');
+    if (/nexttrack/.test(e.detail)) used('Triple tap');
+  });
   for (const name of CONTROLS) {
     const b = document.createElement('button');
     b.append(name, document.createElement('span'));
@@ -766,6 +897,7 @@ Core.mount(() => {
     $('uptime').textContent = link.up ? ago(link.connectedAt) : '–';
     $('lastData').textContent = link.lastData ? `${ago(link.lastData)} ago` : '–';
     $('drops').textContent = link.drops;
+    if (micPackets && Date.now() - micAt > 1000) micEnded();
   }
   const ticker = setInterval(tick, 500);
 
@@ -775,7 +907,7 @@ Core.mount(() => {
   if (link.up) watch();                           // a new version taking over a connection already in use
 
   return {
-    busy: () => !!test,
+    busy: () => !!test || photoBusy,
     dispose() {
       stop.abort(); clearInterval(ticker);
       if (waiting) waiting.no(new Error('replaced by an update'));

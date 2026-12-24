@@ -167,6 +167,22 @@ function simulate(opts) {
     assert.match(log, /hotspot details \(withheld\)/);
     assert.ok(!/1A2B|SECRET|de ad/.test(log)); assert.match(log, /M99_xxxx/);
   });
+  await test('each control shows what it triggered, and keeps it after a reload', {}, async ({ page, text, until, sim }) => {
+    await page.addInitScript(() => { window.GLASSES_LINK_LISTEN = 300; }); await page.reload();
+    await page.click('#connect'); await until('media', /photos/);
+    const box = n => page.locator('#gestures button', { hasText: n }).textContent();
+    assert.match(await box('Left button'), /Not tested/); assert.match(await text('version'), /version \d/);
+    await page.click('text="Left button"'); assert.match(await box('Left button'), /Listening/);
+    await sim(() => { window.sim.send(0x73, [5, 50, 0]); window.sim.send(0x73, [2, 0, 1]); window.sim.send(0x73, [2, 0, 1]); });
+    await until('log', /RESULT Left button: photo taken \(02\)(?!,)/);
+    await page.click('text="Swipe back"'); await sim(() => window.sim.send(0x73, [5, 50, 0]));
+    await until('log', /RESULT Swipe back: nothing detected/);
+    await page.click('text="Tap"'); await page.click('text="Bottom switch"'); await sim(() => window.sim.drop());
+    await until('log', /RESULT Tap: nothing detected[^]*RESULT Bottom switch: connection dropped/);
+    await sim(() => window.sim.send(0x73, [3, 1]));
+    await page.reload();
+    assert.match(await box('Left button'), /photo taken/); assert.match(await box('Swipe back'), /Nothing detected/); assert.match(await box('Right button'), /Not tested/);
+  });
   await test('media control listener turns on and off', {}, async ({ page, text }) => {
     await page.click('#mediaKeys'); await page.waitForFunction(() => /Listening for/.test(document.getElementById('log').textContent));
     await page.click('#mediaKeys'); assert.match(await text('log'), /Stopped listening/);
@@ -193,7 +209,7 @@ function simulate(opts) {
     const page = await browser.newPage({ viewport: { width: w, height: 1000 }, colorScheme: scheme });
     await page.addInitScript(simulate, {}); await page.goto(url); await page.click('#connect');
     await page.waitForFunction(() => /photos/.test(document.getElementById('media').textContent));
-    await page.click('text="Swipe forward"'); await page.waitForTimeout(600);
+    await page.click('text="Left button"'); await page.evaluate(() => sim.send(0x73, [2, 0, 1])); await page.click('text="Swipe forward"'); await page.waitForTimeout(300);
     console.log(w, 'overflow', await page.evaluate(() => document.documentElement.scrollWidth - innerWidth));
     await page.screenshot({ path: `${process.env.SHOT}/${w}.png`, fullPage: true });
   }

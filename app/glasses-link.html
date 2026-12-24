@@ -35,6 +35,12 @@
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 20px; margin: 0; }
   dt { color: var(--muted); font-size: .85rem; }
   dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #gestures { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin: 12px 0; }
+  #gestures button { text-align: left; }
+  #gestures span { display: block; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+  #gestures [data-result=listening] { border-color: var(--warn); }
+  #gestures [data-result=found] { border-color: var(--accent); }
+  #gestures [data-result=found] span { color: var(--accent); }
   #log { height: 320px; overflow: auto; margin: 12px 0 0; padding: 12px; background: var(--bg); border-radius: 8px; font: 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mark { color: var(--accent); font-weight: 700; }
   .event { color: var(--warn); font-weight: 700; }
@@ -43,7 +49,7 @@
 </head>
 <body>
 <main>
-  <h1>Glasses Link</h1>
+  <h1>Glasses Link <span id="version" class="hint"></span></h1>
   <p class="hint">Connects to the glasses, stays connected and shows what they send. It only asks for readings and never changes their settings.</p>
 
   <section>
@@ -77,9 +83,9 @@
   </section>
 
   <section>
-    <h2>Touch test</h2>
-    <p class="hint">Press a label here, then do that gesture on the glasses. Anything they send appears below the label in the log.</p>
-    <div class="row" id="gestures" style="margin:12px 0"></div>
+    <h2>Controls</h2>
+    <p class="hint">Press a control here, then use it on the glasses within five seconds. The result appears under its name.</p>
+    <div id="gestures"></div>
     <p class="hint" style="margin-bottom:8px">Some gestures may arrive as media controls instead. To catch those, set the glasses as this computer's sound output, then turn this on. It plays a near-silent track.</p>
     <button id="mediaKeys" aria-pressed="false">Listen for media controls</button>
   </section>
@@ -379,7 +385,7 @@ class GlassesLink extends EventTarget {
 
   onData(bytes, other) {
     this.lastData = Date.now();
-    if (other) { this.log(`← channel ${other}: ${Protocol.hex(bytes)}`, 'event'); return; }
+    if (other) { this.emit('signal', `data on channel ${other}`); this.log(`← channel ${other}: ${Protocol.hex(bytes)}`, 'event'); return; }
     for (const f of this.frames.push(bytes)) {
       if (f.unframed) { this.log(`← unrecognised data: ${f.unframed.length} bytes`, 'error'); continue; }
       this.onFrame(f);
@@ -388,6 +394,9 @@ class GlassesLink extends EventTarget {
 
   onFrame(f) {
     const p = f.payload;
+    // Battery, temperature and progress reports arrive on their own, so they are not a response to a control.
+    if (f.op === 0x73 && ![0x04, 0x05, 0x07, 0x0b].includes(p[0])) this.emit('signal', `${Protocol.eventName(p)} (${Protocol.hex(p.slice(0, 1))})`);
+    if (f.op === 0x59) this.emit('signal', 'microphone audio');
     if (f.op === 0x73) this.log(`← EVENT ${Protocol.eventName(p)}: ${Protocol.describe(f)}`, 'event');
     else this.log(`← ${Protocol.describe(f)}`);
     if (f.crcOk) {
@@ -409,6 +418,7 @@ class GlassesLink extends EventTarget {
     if (this.waiting) this.waiting.no(new Error('disconnected'));
     if (!this.wanted || !wasUp) return;         // stopped by the user, or run() is already retrying
     this.drops++;
+    this.emit('signal', 'connection dropped');
     this.log(`Connection lost after ${Math.round((Date.now() - wasUp) / 1000)} s.`, 'error');
     this.run();
   }
@@ -424,6 +434,7 @@ class GlassesLink extends EventTarget {
 }
 
 /* ---------- Page ---------- */
+const VERSION = 3;                              // raise this with every change, so an update is easy to see
 const $ = id => document.getElementById(id);
 const link = new GlassesLink();
 const lines = [];
@@ -484,13 +495,52 @@ $('connect').onclick = async () => {
 };
 $('disconnect').onclick = () => link.stop();
 
-for (const g of ['Tap', 'Double tap', 'Triple tap', 'Press and hold', 'Swipe forward', 'Swipe back',
-  'Left button', 'Right button', 'Bottom switch']) {
-  const b = document.createElement('button');
-  b.textContent = g;
-  b.onclick = () => addLog(`===== NOW: ${g} =====`, 'mark');
-  $('gestures').append(b);
+/* Control test: whatever arrives in the few seconds after pressing a control is credited to it. */
+const CONTROLS = ['Tap', 'Double tap', 'Triple tap', 'Press and hold', 'Swipe forward', 'Swipe back',
+  'Left button', 'Right button', 'Bottom switch'];
+const LISTEN_MS = window.GLASSES_LINK_LISTEN || 5000;
+let results = {}, listening = null;
+try { results = JSON.parse(sessionStorage.getItem('results')) || {}; } catch { /* start afresh */ }
+
+function showControl(name, state, text) {
+  const b = $('gestures').children[CONTROLS.indexOf(name)];
+  b.dataset.result = state;
+  b.querySelector('span').textContent = text;
 }
+function finishListening() {
+  if (!listening) return;
+  const { name, found, timer } = listening;
+  clearTimeout(timer);
+  listening = null;
+  results[name] = [...found];
+  sessionStorage.setItem('results', JSON.stringify(results));
+  showResult(name);
+  addLog(`RESULT ${name}: ${results[name].join(', ') || 'nothing detected'}`, 'mark');
+}
+function showResult(name) {
+  const r = results[name];
+  showControl(name, !r ? '' : r.length ? 'found' : 'none', !r ? 'Not tested' : r.join(', ') || 'Nothing detected');
+}
+function signal(what) {
+  if (!listening) return;
+  listening.found.add(what);
+  showControl(listening.name, 'found', [...listening.found].join(', '));
+}
+link.addEventListener('signal', e => signal(e.detail));
+
+for (const name of CONTROLS) {
+  const b = document.createElement('button');
+  b.append(name, document.createElement('span'));
+  b.onclick = () => {
+    finishListening();
+    addLog(`===== NOW: ${name} =====`, 'mark');
+    listening = { name, found: new Set(), timer: setTimeout(finishListening, LISTEN_MS) };
+    showControl(name, 'listening', 'Listening… use it on the glasses now');
+  };
+  $('gestures').append(b);
+  showResult(name);
+}
+$('version').textContent = `version ${VERSION}`;
 
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copied'; }
@@ -519,6 +569,7 @@ $('mediaKeys').onclick = async () => {
   try {
     if (on) await track.play(); else track.pause();
     for (const action of MEDIA_ACTIONS) navigator.mediaSession.setActionHandler(action, !on ? null : () => {
+      signal(`media control: ${action}`);
       addLog(`← MEDIA CONTROL ${action} (from the glasses, or this computer's keyboard)`, 'event');
       // Follow play and pause so the glasses alternate as they would with music.
       if (action === 'pause' || action === 'stop') track.pause(); else track.play().catch(() => {});

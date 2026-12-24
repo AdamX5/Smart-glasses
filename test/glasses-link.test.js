@@ -223,10 +223,10 @@ function simulate(opts) {
     await run('Bottom switch', () => window.sim.drop(), 'connection dropped');
     await until('state', /^Connected$/); await until('media', /photos/);
     await run('Triple tap', () => { window.sim.volume = 3; }, 'music volume 8 → 3');   // readings still work after a drop
-    assert.equal(await text('tested'), '5 of 9 tested'); assert.equal(await page.getAttribute('#mediaKeys', 'aria-pressed'), 'true');
+    assert.equal(await text('tested'), '5 of 18 tested'); assert.equal(await page.getAttribute('#mediaKeys', 'aria-pressed'), 'true');
     const copied = await page.evaluate(async () => { let t; navigator.clipboard.writeText = async x => { t = x; }; await document.getElementById('copy').onclick(); return t; });
-    assert.match(copied, /^Glasses Link version \d+\nConnected\n[^]*Swipe forward: music volume 7 → 8\nSwipe back: nothing detected/);
-    await page.reload(); assert.equal(await text('tested'), '5 of 9 tested'); assert.match(await box(page, 'Left button'), /photo taken/);
+    assert.match(copied, /^Glasses Link version \d+\nConnected\n[^]*Swipe back: nothing detected\nSwipe forward: music volume 7 → 8/);
+    await page.reload(); assert.equal(await text('tested'), '5 of 18 tested'); assert.match(await box(page, 'Left button'), /photo taken/);
   });
   await test('takes a photo and shows it, surviving a lost and a repeated block', {}, async ({ page, text, until, sim }) => {
     assert.equal(await page.isDisabled('#photo'), true);
@@ -246,6 +246,30 @@ function simulate(opts) {
   await test('photo failure is explained: glasses drop out', { stall: true }, async ({ page, until, sim }) => {
     await page.click('#connect'); await until('media', /photos/); await page.click('#photo'); await until('photoNote', /Receiving/);
     await sim(() => window.sim.drop()); await until('photoNote', /No photo: disconnected/); await until('state', /^Connected$/);
+  });
+  await test('the walkthrough goes step by step and records what was seen', {}, async ({ page, text, until, sim }) => {
+    await quick(page); await page.click('#guideStart');
+    await until('guideNow', /Waiting for the glasses/); assert.equal(await page.isDisabled('#guideGo'), true);
+    await page.click('#connect'); await until('media', /photos/); await until('guideNow', /I'm ready/);
+    assert.equal(await text('guideName'), 'Tap'); await page.click('#guideGo'); await until('guideNow', /NOW/); await until('guideNow', /^Nothing detected$/);
+    assert.equal(await page.evaluate(() => document.getElementById('sawBox').hidden), false);
+    await page.click('#saw >> text="Beep or click"'); await page.fill('#sawText', '<b>low</b> tone'); await page.click('#guideNext');
+    await until('guideName', /^Double tap$/); assert.equal(await page.inputValue('#sawText'), '');
+    await page.click('#guideGo'); await until('guideNow', /NOW/); await sim(() => link.emit('signal', 'media control: pause')); await until('guideNow', /Detected: media control: pause/);
+    await page.locator('#guideNext').click(); await until('guideStep', /step 3 of 18/);
+    await page.reload(); await until('guideStep', /step 3 of 18/);
+    await page.click('#guideStop'); await until('guideStart', /Carry on from step 3/); await page.click('#guideStart');
+    const steps = [];
+    for (let i = 3; i <= 18; i++) { steps.push(await text('guideName') + ': ' + await text('guideHow')); await page.click('#guideSkip'); }
+    assert.ok(steps.every(x => !/Use this control once/.test(x)), 'every step has its own instruction');
+    await until('guideStep', /finished/); assert.equal(await text('guideStart'), 'Start again');
+    const copied = await page.evaluate(async () => { let t; navigator.clipboard.writeText = async x => { t = x; }; await document.getElementById('copyResults').onclick(); return t; });
+    assert.match(copied, /Tap: nothing detected \| seen by the owner: Beep or click, <b>low<\/b> tone\nDouble tap: media control: pause \| seen by the owner: not answered/);
+  });
+  await test('the walkthrough copes with the glasses turning off', {}, async ({ page, until, sim }) => {
+    await page.addInitScript(() => localStorage.setItem('guideAt', '17')); await quick(page); await page.click('#connect'); await until('media', /photos/);
+    await page.click('#guideStart'); await until('guideName', /Bottom switch/); await page.click('#guideGo'); await until('guideNow', /NOW/);
+    await sim(() => window.sim.drop()); await until('guideNow', /connection dropped/); await page.locator('#guideNext').click(); await until('guideStep', /finished/);
   });
   await test('a reading the glasses do not support is skipped, not repeated', { noVolume: true }, async ({ page, until, sim }) => {
     await quick(page); await page.click('#connect'); await until('media', /photos/);

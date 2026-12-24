@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="version" content="7"><!-- raise this with every change: apps only take a higher number -->
+<meta name="version" content="8"><!-- raise this with every change: apps only take a higher number -->
 <title>Glasses Link</title>
 <style id="app-style">
   :root {
@@ -46,6 +46,15 @@
   #gestures [data-result=now] span { color: inherit; font-weight: 700; }
   #gestures [data-result=found] { opacity: 1; border-color: var(--accent); }
   #gestures [data-result=found] span { color: var(--accent); }
+  #guide { border-color: var(--accent); }
+  #guideName { font-size: 1.5rem; font-weight: 700; margin: 6px 0 2px; }
+  #guideNow { margin: 14px 0; padding: 14px 16px; border-radius: 8px; background: var(--bg); font-weight: 650; overflow-wrap: anywhere; }
+  #guideNow[data-now] { background: var(--accent); color: var(--on-accent); font-size: 1.3rem; }
+  #sawBox { margin-bottom: 14px; }
+  #sawBox .row { margin: 8px 0; }
+  #saw button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  #sawText { font: inherit; width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  [hidden] { display: none !important; }
   #log { height: 320px; overflow: auto; margin: 12px 0 0; padding: 12px; background: var(--bg); border-radius: 8px; font: 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .mark { color: var(--accent); font-weight: 700; }
   .event { color: var(--warn); font-weight: 700; }
@@ -98,6 +107,33 @@
       <button id="photo" disabled>Take a photo</button>
     </div>
     <img id="picture" alt="Latest photo from the glasses" hidden>
+  </section>
+
+  <section id="guide">
+    <div class="top">
+      <div>
+        <h2>Walkthrough <span id="guideStep" class="hint"></span></h2>
+        <p id="guideIntro" class="hint">Goes through every control one at a time, tells you what to do and records what happens. Takes about 7 minutes, and you can stop and carry on later. <strong>Never hold a button for longer than 3 seconds:</strong> on similar glasses, about 10 seconds erases everything.</p>
+      </div>
+      <button id="guideStart" class="primary">Start the walkthrough</button>
+    </div>
+    <div id="guideBody" hidden>
+      <p id="guideName"></p>
+      <p id="guideHow"></p>
+      <p id="guideNow" role="status"></p>
+      <div id="sawBox" hidden>
+        <strong>What did the glasses do?</strong> <span class="hint">Pick all that fit.</span>
+        <div id="saw" class="row"></div>
+        <input id="sawText" maxlength="200" placeholder="Anything else? For example, what the voice said (optional)" aria-label="Anything else you noticed">
+      </div>
+      <div class="row">
+        <button id="guideGo" class="primary">I'm ready</button>
+        <button id="guideNext" class="primary" hidden>Save and go to the next one</button>
+        <button id="guideAgain" hidden>Do it again</button>
+        <button id="guideSkip">Skip</button>
+        <button id="guideStop">Stop for now</button>
+      </div>
+    </div>
   </section>
 
   <section>
@@ -781,7 +817,7 @@ Core.mount(() => {
   // The facts that matter most go first, so a pasted log is quick to read.
   function summary() {
     const facts = [...document.querySelectorAll('dl div')].map(d => `${d.children[0].textContent}: ${d.children[1].textContent}`);
-    const tests = CONTROLS.map(c => `${c}: ${!results[c] ? 'not tested' : results[c].join(', ') || 'nothing detected'}`);
+    const tests = CONTROLS.map(c => `${c}: ${!results[c] ? 'not tested' : results[c].join(', ') || 'nothing detected'}${saw[c] ? ` | seen by the owner: ${saw[c]}` : ''}`);
     return [`Glasses Link version ${Core.version}`, $('state').textContent, ...facts, '', ...tests, '', ''].join('\n');
   }
   on('log', e => addLine(e.detail));
@@ -795,20 +831,102 @@ Core.mount(() => {
     setTimeout(() => { button.textContent = label; button.disabled = false; }, 4000);
   }
   $('copy').onclick = () => copy($('copy'), 2000);
-  $('copyResults').onclick = () => copy($('copyResults'), 300);
+  $('copyResults').onclick = () => copy($('copyResults'), 1000);
   $('clear').onclick = () => { link.lines.length = 0; $('log').replaceChildren(); };
 
   /* Control test: anything the glasses send, and any change in their photo count or volume, is credited
      to the control being tested. Changing nothing is a result too. */
-  const CONTROLS = ['Tap', 'Double tap', 'Triple tap', 'Press and hold', 'Swipe forward', 'Swipe back',
-    'Left button', 'Right button', 'Bottom switch'];
+  const CONTROLS = ['Tap', 'Double tap', 'Triple tap', 'Press and hold', 'Swipe back', 'Swipe forward',
+    'Right button', 'Right: press twice', 'Right: press once more', 'Right: hold', 'Right: press to finish',
+    'Left button', 'Left: press twice', 'Left: hold', 'Left: press to finish',
+    'Say "Hey Cyan"', 'Glasses off and on', 'Bottom switch'];
+  // What the walkthrough says. Holds stay at two seconds, because similar glasses erase themselves at about ten.
+  const HOW = {
+    'Tap': 'Tap the touch panel once.',
+    'Double tap': 'Tap the touch panel twice, quickly.',
+    'Triple tap': 'Tap the touch panel three times, quickly.',
+    'Press and hold': 'Rest your finger on the touch panel for 2 seconds, then let go.',
+    'Swipe back': 'Swipe once along the touch panel, towards your ear.',
+    'Swipe forward': 'Swipe once along the touch panel, towards your eyes.',
+    'Right button': 'Press the right button once. It probably takes a photo.',
+    'Right: press twice': 'Press the right button twice, quickly. It may start a video. The next step stops it.',
+    'Right: press once more': 'Press the right button once. If a video was recording, this should stop and save it.',
+    'Right: hold': 'Hold the right button for 2 seconds, then let go. No longer than 3.',
+    'Right: press to finish': 'Press the right button once, to stop anything the last step started.',
+    'Left button': 'Press the left button once, then stay quiet. It should wake the voice assistant.',
+    'Left: press twice': 'Press the left button twice, quickly.',
+    'Left: hold': 'Hold the left button for 2 seconds, then let go. No longer than 3. It may start a sound recording.',
+    'Left: press to finish': 'Press the left button once. If sound was recording, this should stop and save it.',
+    'Say "Hey Cyan"': 'Say "Hey Cyan" out loud, without touching the glasses.',
+    'Glasses off and on': 'Take the glasses off, wait 2 seconds, then put them back on.',
+    'Bottom switch': 'Slide the switch underneath once. If the glasses turn off, slide it back when the test ends.',
+  };
   const LISTEN_MS = window.GLASSES_LINK_LISTEN || 7000;                 // a photo took about six seconds to be reported
-  let results = {};
+  let results = {}, saw = {};
+  try { saw = JSON.parse(localStorage.getItem('saw')) || {}; } catch { /* start afresh */ }
   try { results = JSON.parse(localStorage.getItem('results') || sessionStorage.getItem('results')) || {}; } catch { /* start afresh */ }
+
+  /* Walkthrough: one control at a time, with what the owner noticed saved next to what the app detected. */
+  const guide = { open: sessionStorage.getItem('guideOpen') === '1', at: Math.min(Number(localStorage.getItem('guideAt')) || 0, CONTROLS.length), asking: false };
+  const SAW = ['Nothing', 'Beep or click', 'Voice spoke', 'Light came on', 'Volume changed', 'Turned off or on'];
+
+  function guideSays(state, text) {
+    $('guideNow').textContent = state === 'now' ? 'NOW: do it' : state === 'found' ? `Detected: ${text}` : text;
+    $('guideNow').toggleAttribute('data-now', state === 'now');
+  }
+  function showGuide() {
+    const done = guide.at >= CONTROLS.length, name = CONTROLS[guide.at], active = guide.open && !done;
+    sessionStorage.setItem('guideOpen', guide.open ? '1' : '0');
+    localStorage.setItem('guideAt', guide.at);
+    $('guideBody').hidden = !active; $('guideStart').hidden = active;
+    $('guideStart').textContent = done ? 'Start again' : guide.at ? `Carry on from step ${guide.at + 1}` : 'Start the walkthrough';
+    $('guideStep').textContent = done ? 'finished. Now press "Copy results for Claude" below' : active ? `step ${guide.at + 1} of ${CONTROLS.length}` : '';
+    $('guideName').textContent = active ? name : '';
+    $('guideHow').textContent = active ? HOW[name] || 'Use this control once.' : '';
+    $('sawBox').hidden = $('guideNext').hidden = $('guideAgain').hidden = !guide.asking;
+    $('guideGo').hidden = guide.asking;
+    if (active && !test && !guide.asking) guideSays('', link.up ? 'Press "I\'m ready", wait for NOW, then do it.' : 'Waiting for the glasses. Connect them at the top of the page.');
+    $('guideGo').disabled = !link.up || !!test || photoBusy;
+    $('guideSkip').disabled = $('guideStop').disabled = !!test;
+  }
+  function guideTo(at) {
+    guide.at = at; guide.asking = false; $('sawText').value = '';
+    for (const b of $('saw').children) b.setAttribute('aria-pressed', 'false');
+    showGuide();
+  }
+  for (const what of SAW) {
+    const b = document.createElement('button');
+    b.textContent = what; b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+    $('saw').append(b);
+  }
+  async function guideRun() {
+    if (test || photoBusy || !link.up) return;
+    guide.asking = false;
+    const run = runTest(CONTROLS[guide.at]);
+    showGuide();
+    await run;
+    if (!live()) return;
+    guide.asking = true; showGuide();
+  }
+  $('guideStart').onclick = () => { guide.open = true; guideTo(guide.at >= CONTROLS.length ? 0 : guide.at); };
+  $('guideGo').onclick = $('guideAgain').onclick = guideRun;
+  $('guideSkip').onclick = () => guideTo(guide.at + 1);
+  $('guideStop').onclick = () => { guide.open = false; guideTo(guide.at); };
+  $('guideNext').onclick = () => {
+    const name = CONTROLS[guide.at];
+    saw[name] = [...[...$('saw').children].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent), $('sawText').value.trim()].filter(Boolean).join(', ') || 'not answered';
+    localStorage.setItem('saw', JSON.stringify(saw));
+    link.log(`SEEN ${name}: ${saw[name]}`, 'mark');
+    guideTo(guide.at + 1);
+  };
+  $('sawText').onkeydown = e => { if (e.key === 'Enter') $('guideNext').click(); };
+  on('state', showGuide); on('up', showGuide); on('down', showGuide);
 
   function showControl(name, state, text) {
     const b = $('gestures').children[CONTROLS.indexOf(name)];
     b.dataset.result = state;
+    if (guide.open && CONTROLS[guide.at] === name) guideSays(state, text);
     b.querySelector('span').textContent = text;
   }
   function showResult(name) {
@@ -876,6 +994,7 @@ Core.mount(() => {
     $('gestures').append(b);
     showResult(name);
   }
+  showGuide();
 
   function showMedia() {
     $('mediaKeys').setAttribute('aria-pressed', mediaKeys.on);
@@ -907,7 +1026,7 @@ Core.mount(() => {
   if (link.up) watch();                           // a new version taking over a connection already in use
 
   return {
-    busy: () => !!test || photoBusy,
+    busy: () => !!test || photoBusy || guide.asking,
     dispose() {
       stop.abort(); clearInterval(ticker);
       if (waiting) waiting.no(new Error('replaced by an update'));

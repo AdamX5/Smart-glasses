@@ -24,3 +24,21 @@ From the first log of the owner's own pair, 25 December 2026 (their local time).
 Volume scales: music 0 to 16, calls 0 to 15, system 0 to 16.
 
 The chips are still unknown. Separate Bluetooth and Wi-Fi firmware suggests two processors.
+
+## What the manuals say
+
+The manual for this exact model has not been read: the sites that list it only let people in, not programs. These
+come from search extracts of manuals for other HeyCyan glasses, so treat them as things to try, not facts.
+
+| Action | On similar glasses |
+|---|---|
+| Camera button: once / twice | Photo / start a video, once more to stop |
+| AI button: once / hold | Voice assistant / start a sound recording, once more to stop |
+| Touch: double tap, swipe | Play/pause, volume |
+| Touch: triple tap, hold | Previous or next track, varies by model |
+| Say "Hey Cyan" | Voice assistant |
+| **Hold a button for 10 to 13 seconds** | **Factory reset, erases everything. Never test this** |
+| **Press a button 5 times** | **Factory reset on one model. Never test this** |
+
+Sources: the HeyCyan manuals on manuals.plus. The official manual is linked from
+https://www.nilox.com/en/datasheet/smart-glasses-nxsgglassesai

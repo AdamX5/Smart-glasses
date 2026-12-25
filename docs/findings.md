@@ -72,16 +72,16 @@ What the owner's board shows, facing the panel (from photos, nothing measured ye
 | Mark or part | Meaning | How sure |
 |---|---|---|
 | Pads `DP` and `GND`, with three more beside them, next to a 24 MHz crystal | USB for the JieLi chip. One neighbour is probably `DM` | `DP`, `GND` read; rest inferred |
-| Pads by the green dot, next to a 40 MHz crystal | A second set, perhaps USB for the camera chip | Label only partly readable |
+| Pads by the green dot, next to a 40 MHz crystal | A second set, perhaps USB for the camera chip | Label `DN` read, purpose inferred |
 | Pad by the screw, marked `BAT` | Battery voltage | Label read, not measured |
 | Black 8-legged chip by the sockets | Perhaps flash memory with the camera chip's software | Marking unreadable |
 | Film `A02_G300_SAR_V11` in the long panel | Touches the two sprung pins, probably a wear sensor | Label read, purpose inferred |
 | Ribbon `A02_G300_R_V20` | Carries the charging wires (+ and -) from the arm's tip to the board | Seen |
 | Two magnets and two contacts in the tip | Charging | Seen |
 
-**Possible damage:** a tiny loose part lies by the pads near the green dot. It was not there in the earlier photo. Two
-bare copper-coloured pads between the sockets, empty since the first photo, are probably where it came from. Do not
-power the board, by plug or charger, until the loose part is off.
+**Damage:** one tiny part, probably a capacitor, has come off its two pads above the green dot and lies at an angle, with
+one end on a round gold test pad. The FCC photo shows a part standing on those two pads. Do not power the board, by plug or
+charger, until it is off or soldered back. The two empty pads between the sockets look empty on the FCC board too.
 
 The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 

@@ -62,9 +62,26 @@ The owner's label says G300. The table comes from the US FCC filing for another 
 
 The owner has started opening the right arm of their own pair, and it differs from the FCC unit:
 - The inner panel is two pieces. The thin metal strip near the hinge covers the seam between them.
-- They unscrewed the hinge and took out the short piece next to it. The long piece is still held tightly.
-- Two small many-pin plugs join the arm to the front. They are now unplugged. Probably the same two sockets seen at the
-  hinge end of the FCC board.
+- They unscrewed the hinge and took out the short piece next to it, then the long piece. Both are glued, and pegs
+  on the long piece fit into holes in the arm.
+- Two small many-pin plugs join the arm to the front. They are now unplugged. One of the sockets is
+  marked `CAM`. Both have 16 contacts.
+
+What the owner's board shows, facing the panel (from photos, nothing measured yet):
+
+| Mark or part | Meaning | How sure |
+|---|---|---|
+| Pads `DP` and `GND`, with three more beside them, next to a 24 MHz crystal | USB for the JieLi chip. One neighbour is probably `DM` | `DP`, `GND` read; rest inferred |
+| Pads by the green dot, next to a 40 MHz crystal | A second set, perhaps USB for the camera chip | Label only partly readable |
+| Pad by the screw, marked `BAT` | Battery voltage | Label read, not measured |
+| Black 8-legged chip by the sockets | Perhaps flash memory with the camera chip's software | Marking unreadable |
+| Film `A02_G300_SAR_V11` in the long panel | Touches the two sprung pins, probably a wear sensor | Label read, purpose inferred |
+| Ribbon `A02_G300_R_V20` | Carries the charging wires (+ and -) from the arm's tip to the board | Seen |
+| Two magnets and two contacts in the tip | Charging | Seen |
+
+**Possible damage:** a tiny loose part lies by the pads near the green dot. It was not there in the earlier photo. Two
+bare copper-coloured pads between the sockets, empty since the first photo, are probably where it came from. Do not
+power the board, by plug or charger, until the loose part is off.
 
 The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 

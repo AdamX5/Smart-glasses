@@ -45,7 +45,7 @@ Volume scales: music 0 to 16, calls 0 to 15, system 0 to 16.
 
 ## Inside
 
-The owner's label says G300. Their pair has not been opened yet. This comes from the US FCC filing for another G300,
+The owner's label says G300. The table comes from the US FCC filing for another G300,
 [2BEKU-G300](https://fccid.io/2BEKU-G300) (July 2025), which has the same outside layout. Its board is marked
 `A02_MB_V40`, and the owner's firmware is also `A02`, so theirs is probably the same design, perhaps another revision.
 
@@ -59,6 +59,12 @@ The owner's label says G300. Their pair has not been opened yet. This comes from
 | Two sprung pins on the board, marked `SAR` | Touch two contacts on the right inner panel, perhaps a wear sensor | Pins seen, purpose inferred |
 | Charging contacts | Inside of the right arm's tip | Inferred |
 | Test pads | Two small groups on the side facing the panel, one pad marked `GND` | Seen, other labels unreadable |
+
+The owner has started opening the right arm of their own pair, and it differs from the FCC unit:
+- The inner panel is two pieces. The thin metal strip near the hinge covers the seam between them.
+- They unscrewed the hinge and took out the short piece next to it. The long piece is still held tightly.
+- Two small many-pin plugs join the arm to the front. They are now unplugged. Probably the same two sockets seen at the
+  hinge end of the FCC board.
 
 The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 

@@ -1,7 +1,8 @@
 # Smart-glasses
 
 Own software for the owner's Nilox NXSGGLASSESAI glasses. Long-term goal: own firmware on the glasses. Glasses Link is
-the testing tool for now. The chips are unknown, and other HeyCyan models' details may not apply.
+the testing tool for now. The chips are not confirmed (see
+`docs/findings.md`), and other HeyCyan models' details may not apply.
 
 - `app/glasses-link.html`: the whole page. Edit this for nearly everything. It must stay one self-contained file.
   - Raise `<meta name="version">` with every change. Running apps only take a higher number.

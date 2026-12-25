@@ -25,7 +25,7 @@ From two logs of the owner's own pair, 25 December 2026 (their local time). Nilo
 | Left button twice | Takes a picture for the app | `73 02 00 08 02 00`. The stored photo count stays the same |
 | Hold the left button, 2 s | Starts a sound recording, light on | `73 0b` every 3 s |
 | Left button, while recording | Stops and saves it, light off | `73 01`, sound count up |
-| Bottom switch | Power or Bluetooth, not settled | Connection drops |
+| Bottom switch | Power, according to the G300 manual | Connection drops |
 
 Pictures from the left button arrive in the app in about 2 seconds (confirmed by the owner, version 9).
 
@@ -33,7 +33,6 @@ The light: the owner corrected the results to say it went off when a recording s
 blinks, so "no light" is not certain for any control.
 
 Not settled:
-- Whether the bottom switch turns off the power or only Bluetooth.
 - Whether the glasses can sense being worn. They were never on the owner's face during the tests, and the drop in the
   "Glasses off and on" step came from the bottom switch, so there is no evidence of it.
 
@@ -42,12 +41,33 @@ bytes, 239 packets each time.
 
 Volume scales: music 0 to 16, calls 0 to 15, system 0 to 16.
 
-The chips are still unknown. Separate Bluetooth and Wi-Fi firmware suggests two processors.
+`73 0b` temperatures are hexadecimal: `44` is 68 °C.
+
+## Inside
+
+The owner's label says G300. Their pair has not been opened yet. This comes from the US FCC filing for another G300,
+[2BEKU-G300](https://fccid.io/2BEKU-G300) (July 2025), which has the same outside layout. Its board is marked
+`A02_MB_V40`, and the owner's firmware is also `A02`, so theirs is probably the same design, perhaps another revision.
+
+| Part | FCC unit | How sure |
+|---|---|---|
+| Way in | The inner panel of each arm comes off whole, from hinge to tip. Hinges stay on | Seen |
+| Right arm | Main board, speaker | Seen |
+| Left arm | Battery (3.8 V, 220 mAh), speaker | Seen |
+| Bluetooth chip | JieLi (JL logo), probably a JL7018F | Logo seen, model from a seller's listing |
+| Camera chip | Allwinner V821, probably one of two large chips at the hinge end | Seller's listing only |
+| Two sprung pins on the board, marked `SAR` | Touch two contacts on the right inner panel, perhaps a wear sensor | Pins seen, purpose inferred |
+| Charging contacts | Inside of the right arm's tip | Inferred |
+| Test pads | Two small groups on the side facing the panel, one pad marked `GND` | Seen, other labels unreadable |
+
+The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 
 ## What the manuals say
 
-The manual for this exact model has not been read: the sites that list it only let people in, not programs. These
-come from search extracts of manuals for other HeyCyan glasses, so treat them as things to try, not facts.
+The Nilox manual has not been read. The manual in the 2BEKU-G300 filing has: it matches the controls above, and adds
+that holding the touch panel starts the assistant (the owner's only beeps), a video lasts up to 12 minutes, and
+**holding the right button for 10 seconds is a factory reset**. The rest comes from search extracts for other HeyCyan
+glasses, so treat it as things to try, not facts.
 
 | Action | On similar glasses |
 |---|---|

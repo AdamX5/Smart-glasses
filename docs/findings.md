@@ -67,7 +67,7 @@ The owner has started opening the right arm of their own pair, and it differs fr
 - Two small many-pin plugs join the arm to the front. They are now unplugged. One of the sockets is
   marked `CAM`. Both have 16 contacts.
 
-What the owner's board shows, facing the panel (from photos, nothing measured yet):
+What the owner's board shows, facing the panel (from photos; measurements follow below):
 
 | Mark or part | Meaning | How sure |
 |---|---|---|
@@ -85,6 +85,27 @@ residue, probably flux, remains. With the front plugged back in, power, Bluetoot
 The two empty pads between the sockets look empty on the FCC board too.
 
 The board seems to have a clear coating: meter tips need firm pressure to reach metal, so no beep alone proves nothing.
+
+### Pad measurements (26 December 2026)
+
+Owner's meter on its beep/diode setting, front unplugged. Values are approximate volts; "open" means it settled at 1.
+Pad positions are for the hinge on the left and the `BD` label upright.
+
+| Pad | Where | Black on ground, red on pad | Red on ground, black on pad |
+|---|---|---|---|
+| 1 | Marked `GND` | Beeps, 0.001 | Not measured |
+| 2 | Marked `DP` | Open | 0.37 |
+| 3, 4, 5 | Row from `DP` towards the `BD` label, nearest first | Open | 0.37 each |
+| 6, 7 | Two larger pads above the green sticker, upper then lower | 1.6 to 1.7 each | 0.37 each |
+| 8 | Beside the repaired part | 1.1 | 0.646 |
+| 9 | Right of pad 8 | 1.7 | 0.64 |
+| 10, 11 | Pair right of the 40 MHz crystal, upper then lower | 1.08 each | 0.33 each |
+| 12, 13 | Pair below the 40 MHz crystal, left then right | Open | 0.64 each |
+
+- Pad 1 and the gold panel by the screw are joined, so both are ground.
+- 6 and 7 match but are not joined to each other. That fits a USB pair for the camera chip: inferred, not proven.
+- 10 and 11 match but are not joined (about 1.9 between them). 12 and 13 also match. Either pair could be serial.
+- Pad 1 to the gold by the green sticker read about 0.2, with no beep reported. Not yet confirmed as ground.
 
 The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 

@@ -79,9 +79,12 @@ What the owner's board shows, facing the panel (from photos, nothing measured ye
 | Ribbon `A02_G300_R_V20` | Carries the charging wires (+ and -) from the arm's tip to the board | Seen |
 | Two magnets and two contacts in the tip | Charging | Seen |
 
-**Damage:** one tiny part, probably a capacitor, has come off its two pads above the green dot and lies at an angle, with
-one end on a round gold test pad. The FCC photo shows a part standing on those two pads. Do not power the board, by plug or
-charger, until it is off or soldered back. The two empty pads between the sockets look empty on the FCC board too.
+**Repaired (26 December 2026):** one tiny part, probably a capacitor, came off its two pads above the green dot. A repairer
+soldered it back. The owner's meter showed no short across it, and no link to the round gold test pad beside it. Brown
+residue, probably flux, remains. With the front plugged back in, power, Bluetooth, audio and taking a photo all work.
+The two empty pads between the sockets look empty on the FCC board too.
+
+The board seems to have a clear coating: meter tips need firm pressure to reach metal, so no beep alone proves nothing.
 
 The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 

@@ -102,10 +102,9 @@ Pad positions are for the hinge on the left and the `BD` label upright.
 | 10, 11 | Pair right of the 40 MHz crystal, upper then lower | 1.08 each | 0.33 each |
 | 12, 13 | Pair below the 40 MHz crystal, left then right | Open | 0.64 each |
 
-- Pad 1 and the gold panel by the screw are joined, so both are ground.
+- Pad 1, the gold panel by the screw and the gold by the green sticker are joined (all beep), so all are ground.
 - 6 and 7 match but are not joined to each other. That fits a USB pair for the camera chip: inferred, not proven.
 - 10 and 11 match but are not joined (about 1.9 between them). 12 and 13 also match. Either pair could be serial.
-- Pad 1 to the gold by the green sticker read about 0.2, with no beep reported. Not yet confirmed as ground.
 
 The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 

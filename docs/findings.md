@@ -106,6 +106,21 @@ Pad positions are for the hinge on the left and the `BD` label upright.
 - 6 and 7 match but are not joined to each other. That fits a USB pair for the camera chip: inferred, not proven.
 - 10 and 11 match but are not joined (about 1.9 between them). 12 and 13 also match. Either pair could be serial.
 
+Voltages with the glasses on, black on ground, meter checked on a battery first:
+
+| Pad | Idle | While recording a video |
+|---|---|---|
+| 6 | 0 | 3.3 |
+| 7 | 0 | 0 |
+| 10, 11 | 0 | 0.05 each |
+| 12 | 0 | 3.3 |
+| 13 | 0 | 3.1 |
+
+- These pads wake only with the camera, so they probably belong to the camera chip's side.
+- 6 high and 7 low is how an idle full-speed USB device looks (6 = D+, 7 = D-). Strong hint, not proof.
+- 12 and 13 both high could be a serial line at 3.3 V, or another two-wire bus.
+- With a low battery the camera refused to record until charged.
+
 The other G300 filing, 2BNBT-G300, is a sports design with a different board. Do not use it as a guide.
 
 ## What the manuals say
